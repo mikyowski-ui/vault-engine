@@ -2,7 +2,7 @@
 use super::MapScene;
 use super::{
     MapArt, MapView,
-    backdrop::{BackdropView, Suppress},
+    backdrop::{BackdropView, Fade, Suppress},
     enhanced,
     lighting::{NO_TRANSLUCENCY, TRANSLUCENCY},
     roof::{Cutout, RoofCutaway},
@@ -338,8 +338,10 @@ pub fn pick_candidates(
 /// (colour not 0, depth at least 1) that is drawn after the object: a
 /// group of hex B covers an upright object on hex h when B ≥ h (ties
 /// covering, as a group draws after its hex's objects) and every flat
-/// object (the flat pass draws before every group). Fading never
-/// uncovers a pixel. Without a backdrop this is [`pick_candidates`].
+/// object (the flat pass draws before every group). A foreground pixel the
+/// refresh fades covers nothing: one the roof peek removes, or one the
+/// player's mask draws with a weight other than 0 (SPEC-022 §3.17.7).
+/// Without a backdrop this is [`pick_candidates`].
 pub fn pick_candidates_backdrop(
     map: &MapFile,
     objects: &MapObjects,
@@ -423,8 +425,11 @@ fn pick_with(
         Vec::new()
     };
     let (placed, hexless) = draw_sequence_with(view, objects, &extra, suppress.as_ref());
-    // The backdrop group drawn at the point, if any.
-    let covering = backdrop.and_then(|backdrop| backdrop.group_at(view, point));
+    // The backdrop group drawn at the point, if any: a foreground pixel
+    // this refresh fades (through the player's mask or the roof peek)
+    // covers nothing.
+    let fade = Fade::of(view, cutout, cutaway);
+    let covering = backdrop.and_then(|backdrop| backdrop.group_at(view, point, &fade));
     // Frontmost first: the reverse of the drawing order.
     for index in placed.into_iter().chain(hexless).rev() {
         let object = &objects[index];

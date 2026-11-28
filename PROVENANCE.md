@@ -190,6 +190,15 @@ and fuzz seeds are synthetic.
 | SPEC-024a | 5 | The `[[art]]`, `[[protos]]` and `[[tile_remap]]` manifest rows (section 2.4) and the word `mod_art_fid`, `0x830A` | D-35 to D-45 |
 | SPEC-017 | 7 | `metarule3` rule 107 with an extended identifier (section 5.2) | 52 |
 
+Engine Wave 2A.5, of 2026-11-27, revised SPEC-022 again the same way. Its brief was
+two items the owner gave in the session; the file it names,
+`docs/backdrop-click-picking.md`, was not in the repository, so the session text is the
+record.
+
+| Spec | Revision | What it records | Decisions |
+| --- | --- | --- | --- |
+| SPEC-022 | 6 | The under-floor colour plane, plane bit 3 of `.bkd` and `.bkc` (section 3.17.10), and picking through a faded backdrop pixel (section 3.17.7) | D-59 to D-63 |
+
 A later research-vault revision of any of these specs supersedes these changes, as it
 does Team A's.
 

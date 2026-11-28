@@ -23,7 +23,7 @@ parsers. This crate is excluded from the main workspace (it has its own
 | `gcd` | `GcdFile::parse` |
 | `gam` | `GamFile::parse` as the campaign file and as a map file |
 | `rix` | `rix::Splash::parse` |
-| `backdrop` | `BackdropIndex::parse`, then `BackdropChunk::parse` against a fixed valid index (the first input byte picks stored or zlib) |
+| `backdrop` | `BackdropIndex::parse`, then `BackdropChunk::parse` against a fixed valid index (bit 0 of the first input byte picks stored or zlib, bit 1 adds the under-floor colour plane, plane byte `0x0F` instead of `0x07`) |
 | `tile_remap` | `TileRemap::parse`, then `to_bytes` must equal the input |
 | `sve` | `sve::parse` |
 | `moviefx` | `moviefx::parse`, then a `FadeHook` over 256 frames |

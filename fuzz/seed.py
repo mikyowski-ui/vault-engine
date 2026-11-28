@@ -216,6 +216,19 @@ def main():
         a = (a + byte) % 65521
         b = (b + a) % 65521
     write("backdrop", "chunk-zlib.bkc", bytes([1]) + chunk + stored + struct.pack(">I", b << 16 | a))
+    # The same with the under-floor colour plane (plane bit 3, byte 0x0F): the
+    # first input byte has bit 1 set to pick the four-plane index.
+    record = bytes([1, 15, 0, 0]) + bytes(12) + struct.pack(">IIHHI", 70, 3, 2, 1, 0)
+    write("backdrop", "index-under.bkd", header + record + b"\x01\x01")
+    payload += bytes(range(5, 5 + pixels))
+    chunk = b"VBKC\x00\x01\x01\x0f\x00\x01\x00\x00" + struct.pack(">I", len(payload))
+    write("backdrop", "chunk-under-stored.bkc", bytes([2]) + chunk + payload)
+    stored = b"\x78\x01\x01" + struct.pack("<HH", len(payload), ~len(payload) & 0xFFFF) + payload
+    a, b = 1, 0
+    for byte in payload:
+        a = (a + byte) % 65521
+        b = (b + a) % 65521
+    write("backdrop", "chunk-under-zlib.bkc", bytes([3]) + chunk + stored + struct.pack(">I", b << 16 | a))
     # Tile remaps (vector E, an empty one, one with a spread of entries) and
     # manifests with the art, prototype and remap tables.
     def remap(pairs):

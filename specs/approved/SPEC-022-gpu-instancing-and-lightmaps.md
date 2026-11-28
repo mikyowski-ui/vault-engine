@@ -1,6 +1,6 @@
 # SPEC-022: GPU-Instanced Sprite Batching and Hex Lightmaps
 
-**Status:** approved by the Spec-Author sub-agent (Team A), 2026-10-27, under AGENTS.md "Spec Authoring (Team A)". Revision 3 (Team A, 2026-10-30); see "Revision history". Revision 4 (Team A, 2026-11-01) adds the cursor layer. Revision 5 (implementing side, 2026-11-27, on the owner's brief `docs/prerendered-backdrop-cutaway.md`) adds pre-rendered map backdrops (section 3.17).
+**Status:** approved by the Spec-Author sub-agent (Team A), 2026-10-27, under AGENTS.md "Spec Authoring (Team A)". Revision 3 (Team A, 2026-10-30); see "Revision history". Revision 4 (Team A, 2026-11-01) adds the cursor layer. Revision 5 (implementing side, 2026-11-27, on the owner's brief `docs/prerendered-backdrop-cutaway.md`) adds pre-rendered map backdrops (section 3.17). Revision 6 (implementing side, 2026-11-27, on the owner's Wave 2A.5 brief) adds the under-floor colour plane (section 3.17.10) and lets a faded backdrop pixel uncover what is behind it for picking (section 3.17.7).
 
 **Provenance.** Author: the Spec-Author sub-agent (Team A), 2026-10-27.
 Sources:
@@ -161,6 +161,13 @@ alone (section 7).
   keys are added, one in layer 0 and one form in layer 2; every existing key, its
   form and its order are unchanged, and a refresh without a backdrop is byte for
   byte what it was (D-45 to D-58). Vectors are in section 3.17.9.
+- **Revision 6 (2026-11-27).** On the owner's Wave 2A.5 brief (two items, given
+  in the session; `PROVENANCE.md`), written by the implementing side. Plane bit 3
+  adds an optional under-floor colour plane to a chunk (section 3.17.10), and a
+  backdrop pixel that a refresh fades no longer stops a pick (section 3.17.7,
+  which replaces the last clause of section 3.17.6 item 4). The file version
+  stays 1: a file without plane bit 3 is read and drawn byte for byte as under
+  revision 5 (D-59 to D-63).
 
 ## Clean-Room Rules for Research Agents
 - Document ONLY binary layouts (byte offsets, endianness, data types), mathematical formulas, state transitions, and observable behavior.
@@ -1232,7 +1239,7 @@ behavior to make the test pass. The reference path wins, the refusal stays for
 that state, and the difference is reported for a revision (sections 3.2 and
 3.10). `[Safe rule]`
 
-### 3.17 Pre-rendered Map Backdrops (Revision 5)
+### 3.17 Pre-rendered Map Backdrops (Revisions 5 and 6)
 
 A map elevation may be drawn from one painted image in place of floor tiles and
 wall sprites. Objects pass in front of and behind the painted walls in the
@@ -1274,7 +1281,7 @@ Then one elevation record of 32 bytes per set mask bit, ascending:
 | Offset | Bytes | Field |
 | --- | ---: | --- |
 | `+0x00` | 1 | Elevation, equal to the mask bit |
-| `+0x01` | 1 | Planes: bit 0 colour (must be set), bit 1 depth, bit 2 fade; bits 3-7 clear |
+| `+0x01` | 1 | Planes: bit 0 colour (must be set), bit 1 depth, bit 2 fade, bit 3 under-floor colour (revision 6); bits 4-7 clear |
 | `+0x02` | 1 | Suppression: 0 none, 1 wall-category objects, 2 listed PIDs, 3 both |
 | `+0x03` | 1 | Reserved, 0 |
 | `+0x04` | 4 | Origin hex, 0-39999 |
@@ -1313,7 +1320,8 @@ Chunk width `w = min(S, W - S × column)`, and height `h` likewise. The decoded
 payload is, in order: `w × h` colour bytes (palette indexes; 0 is transparent);
 with the depth plane, `w × h` depth values of 2 bytes; with the fade plane,
 `h × ceil(w / 8)` bytes, one bit per pixel, bit 7 of each byte first, each row
-padded to a whole byte. All planes are row-major. The payload length must equal
+padded to a whole byte; with the under-floor plane (revision 6, section
+3.17.10), `w × h` under-floor colour bytes. All planes are row-major. The payload length must equal
 the header's, and nothing follows the payload or the zlib stream.
 `[Must-match]`
 
@@ -1376,8 +1384,8 @@ A foreground pixel has its fade bit set and D ≥ 1.
    tested before the player's. `[Safe rule]`
 3. When the mask art cannot be loaded, foreground pixels draw opaque.
    `[Safe rule]`
-4. Fading never moves a pixel to another group, so it reorders nothing, and it
-   does not uncover anything for picking. `[Safe rule]`
+4. Fading never moves a pixel to another group, so it reorders nothing. What
+   it uncovers for picking is in section 3.17.7 (revision 6). `[Safe rule]`
 
 #### 3.17.7 Picking
 
@@ -1386,6 +1394,23 @@ backdrop has a pixel of colour not 0 at that canvas point with group hex
 B ≥ h; a flat object's pixel is covered by any group pixel there. This is the
 drawing order, ties included. Picking still reads the world and the reference
 rules only (section 3.13 item 3). `[Safe rule]`
+
+**Faded pixels (revision 6).** A backdrop pixel covers nothing at a canvas
+point where the refresh that draws that point fades it:
+
+1. the cursor rule of section 3.17.6 item 2 does not draw it; or
+2. the player rule of item 1 draws it through the mask with a weight m other
+   than 0.
+
+The test is per canvas pixel, with the same player mask and the same roof peek
+as the refresh, so the ring's dither picks exactly as it shows. Everywhere
+else the pixel covers as above: a pixel without the fade bit, a foreground
+pixel outside the mask's rectangle and the peek, one with m = 0, one whose
+group hex is not past the player's hex (or the hex under the peek's centre),
+and every foreground pixel while the player is hidden and no peek is active.
+An uncovered point picks as if the backdrop had no pixel there: the objects
+under it are candidates in the usual order with the usual solid rule. A
+suppressed object is still never a candidate. `[Safe rule]`
 
 #### 3.17.8 Both paths, errors and memory
 
@@ -1444,6 +1469,72 @@ at the levels used, ambient light 65536 and no light source:
   hex they draw opaque, `07`.
 - **Refused.** Magic `VBKE`; chunk size 100; a depth of 40001; a payload one
   byte short; bytes after a zlib stream.
+
+#### 3.17.10 The under-floor colour plane (Revision 6)
+
+A map drawn wholly from a backdrop has no floor tiles, so a faded front wall
+would show the cleared canvas behind it. The under-floor plane says what the
+floor looks like under such a wall.
+
+1. **Layout.** Plane bit 3 (`0x08`) in the elevation record and in the chunk
+   header. The plane is the last in the decoded payload: `w × h` bytes of
+   palette indexes, row-major, after the colour, depth and fade planes that are
+   present. 0 means no under-floor colour at that pixel. The decoded payload
+   length is
+
+   ```text
+   w × h                      colour, always
+   + 2 × w × h                when bit 1 (depth) is set
+   + h × ceil(w / 8)          when bit 2 (fade) is set
+   + w × h                    when bit 3 (under-floor) is set
+   ```
+
+   and a chunk whose declared or decoded length differs is refused, as before.
+   Bit 3 may be set with or without bits 1 and 2; plane bytes 16 and above are
+   refused. The chunk's plane byte must still equal its elevation record's, so
+   every chunk of an elevation carries the plane or none does. The index and
+   chunk versions stay 1. `[Must-match]`
+2. **Which values count.** An under-floor value is used only at a foreground
+   pixel (colour not 0, fade bit set, D ≥ 1) and only when it is not 0. At any
+   other pixel the value is read, checked for length and ignored. `[Safe rule]`
+3. **Drawing.** Each used value is one more pixel of the floor pass (section
+   3.17.5 item 1), at the foreground pixel's canvas point, with the value as
+   its colour: it draws over the floor tiles, before every flat and upright
+   object, and is lit as a D = 0 pixel is (item 5). The foreground pixel then
+   draws in its group as before. So where the pixel is opaque the under-floor
+   colour is overdrawn and no canvas byte differs from revision 5; where the
+   cursor rule removes it, the under-floor colour and whatever drew over it
+   show; where the player rule blends it, the blend's destination is the
+   under-floor colour or whatever drew over it. With the value 0 the floor
+   tile, or the cleared canvas, is underneath as before. `[Must-match]`
+4. **Draw records.** The floor pass is still one draw item with the same key;
+   a refresh has one when it has a D = 0 pixel or a used under-floor value on
+   the canvas. Both paths build it from the same pixels (section 3.17.8
+   item 1). `[Must-match]`
+5. **Nothing else changes.** The plane has no part in sort keys, groups,
+   suppression, light sources, picking or the world (section 3.17.8 item 6).
+   `[Must-match]`
+
+Vectors, under the conditions of section 3.17.9, on a map with no floor tiles
+and a canvas cleared to index 0:
+
+- **Chunk bytes.** A stored chunk of 2 by 1 pixels with all four planes:
+  header `56 42 4B 43 00 01 00 0F 00 00 00 00 00 00 00 09`, then colour `07
+  07`, depth `00 00 50 1D`, fade `40` (the second pixel only), under-floor `00
+  05`: 25 bytes. The same chunk with plane byte `07` has payload length 7 and
+  ends after the fade byte.
+- **Revealed.** A backdrop of 4 by 1 pixels, colour `07 07 07 07`, depth `0000
+  0000 501D 501D`, fade bit on all four, under-floor `05 05 05 05`, no object:
+  drawn with nothing fading, `07 07 07 07`; with a roof peek that removes all
+  four canvas pixels and whose centre is over a hex below 20508, `07 07 05
+  05`. The first two pixels are floor and never fade, and their under-floor
+  values are ignored.
+- **Without the plane.** The same without plane bit 3, or with under-floor
+  `00 00 00 00`, under that peek: `07 07 00 00`.
+- **Picking.** With an upright object's sprite pixel on hex 20100 at the third
+  canvas pixel: no hit with nothing fading; a hit under that peek.
+- **Refused.** Plane byte `10`; a four-plane payload one byte short or one
+  byte long.
 
 ## 4. Required Tests
 
@@ -2066,6 +2157,27 @@ left):
   section 3.9 item 2 allows. The brief's `R16Uint` depth texture is not used, and
   section 3.11 item 1 is unchanged.
 
+Revision 6 adds (each on the owner's Wave 2A.5 brief of 2026-11-27 unless marked):
+
+- **D-59 (owner instruction).** Plane bit 3 (`0x08`) is the under-floor colour
+  plane: `w × h` palette indexes after the colour, depth and fade planes, 0
+  meaning the floor tile underneath. The file versions stay 1 and a file
+  without the bit behaves as before.
+- **D-60 (owner instruction).** A foreground pixel that the player's mask or
+  the roof peek fades does not stop a pick; outside them it covers as before.
+  This replaces D-57's "fading uncovers nothing".
+- **D-61 (implementing-side default).** The under-floor colours are drawn in
+  the floor pass at every foreground pixel, faded or not, and the group pixel
+  draws over them. This gives the brief's canvas (the colour shows exactly
+  where the pixel is faded, under the player and the objects) with one rule for
+  both paths and no new sort key.
+- **D-62 (implementing-side default).** A pixel drawn through the mask with
+  weight 0 is opaque (section 3.17.6 item 1) and so still covers; any other
+  weight uncovers, as a nonzero mask weight already lets a pick through a roof.
+- **D-63 (implementing-side default).** Bit 3 does not require bits 1 and 2,
+  and under-floor values at pixels that are not foreground are ignored, not
+  refused, so a tool may write a whole floor image into the plane.
+
 ## 7. Clean-Room Verification Checklist
 
 - [x] Zero C/C++ code snippets or struct definitions included.
@@ -2100,3 +2212,4 @@ left):
   the engine's own code and tests, after the Team A/B split ended. It holds no
   implementation-source path, no 40-character hexadecimal string and no code
   listing, and its vectors are synthetic.
+- [x] Revision 6 was written the same way, from the owner's Wave 2A.5 brief.

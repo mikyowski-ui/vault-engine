@@ -37,18 +37,22 @@ pub const COMPRESSION_ZLIB: u8 = 1;
 pub struct Planes {
     pub depth: bool,
     pub fade: bool,
+    /// The under-floor colour plane (plane bit 3).
+    pub under: bool,
 }
 
 impl Planes {
-    /// The plane byte: bit 0 colour, bit 1 depth, bit 2 fade.
+    /// The plane byte: bit 0 colour, bit 1 depth, bit 2 fade, bit 3
+    /// under-floor colour.
     pub fn bits(self) -> u8 {
-        1 | (u8::from(self.depth) << 1) | (u8::from(self.fade) << 2)
+        1 | (u8::from(self.depth) << 1) | (u8::from(self.fade) << 2) | (u8::from(self.under) << 3)
     }
 
     fn from_bits(bits: u8) -> Option<Self> {
-        (bits & 1 == 1 && bits < 8).then_some(Self {
+        (bits & 1 == 1 && bits < 16).then_some(Self {
             depth: bits & 2 != 0,
             fade: bits & 4 != 0,
+            under: bits & 8 != 0,
         })
     }
 }
@@ -123,6 +127,9 @@ pub struct BackdropChunk {
     pub depth: Option<Vec<u16>>,
     /// One bit per pixel, rows padded to bytes, bit 7 first.
     pub fade: Option<Vec<u8>>,
+    /// Under-floor palette indexes, 0 none; `size[0] * size[1]` bytes. The
+    /// colour shown under a foreground pixel while it is faded.
+    pub under: Option<Vec<u8>>,
 }
 
 fn fail(format: &'static str, offset: usize, message: impl Into<String>) -> ParseError {
@@ -154,6 +161,9 @@ fn payload_len(planes: Planes, w: usize, h: usize) -> usize {
     }
     if planes.fade {
         len += h * w.div_ceil(8);
+    }
+    if planes.under {
+        len += w * h;
     }
     len
 }
@@ -568,13 +578,21 @@ impl BackdropChunk {
         } else {
             (None, tail)
         };
-        let fade = record.planes.fade.then(|| tail.to_vec());
+        let (fade, tail) = if record.planes.fade {
+            let (plane, tail) =
+                tail.split_at(usize::from(size[1]) * usize::from(size[0]).div_ceil(8));
+            (Some(plane.to_vec()), tail)
+        } else {
+            (None, tail)
+        };
+        let under = record.planes.under.then(|| tail.to_vec());
         Ok(Self {
             origin,
             size,
             colour: colour.to_vec(),
             depth,
             fade,
+            under,
         })
     }
 
@@ -598,6 +616,11 @@ impl BackdropChunk {
             let mut fade = self.fade.clone().unwrap_or_default();
             fade.resize(h * w.div_ceil(8), 0);
             payload.extend_from_slice(&fade);
+        }
+        if planes.under {
+            let mut under = self.under.clone().unwrap_or_default();
+            under.resize(w * h, 0);
+            payload.extend_from_slice(&under);
         }
         let mut out = Vec::new();
         out.extend_from_slice(&CHUNK_MAGIC);

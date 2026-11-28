@@ -54,6 +54,9 @@ pub struct BackdropTile<'a> {
     pub colour: &'a [u8],
     pub depth: Option<&'a [u16]>,
     pub fade: Option<&'a [u8]>,
+    /// The under-floor colour plane (SPEC-022 §3.17.10): one palette index
+    /// per pixel, 0 none.
+    pub under: Option<&'a [u8]>,
 }
 
 impl BackdropTile<'_> {
@@ -82,6 +85,7 @@ impl BackdropTile<'_> {
             && self
                 .fade
                 .is_none_or(|fade| fade.len() == height * self.fade_stride())
+            && self.under.is_none_or(|under| under.len() == pixels)
             && (0..2).all(|axis| {
                 u64::from(self.origin[axis]) + u64::from(self.size[axis]) <= u64::from(size[axis])
             })
@@ -100,6 +104,11 @@ impl BackdropTile<'_> {
             .fade
             .is_some_and(|fade| fade[y * self.fade_stride() + x / 8] & (0x80 >> (x % 8)) != 0);
         (self.colour[at], depth, fade)
+    }
+    /// The under-floor colour of tile pixel (x, y), 0 without the plane.
+    fn under_at(&self, x: usize, y: usize) -> u8 {
+        self.under
+            .map_or(0, |under| under[y * usize::from(self.size[0]) + x])
     }
 }
 
@@ -133,9 +142,11 @@ impl BackdropView<'_> {
         kept
     }
     /// The group hex of the backdrop pixel at canvas `point` of `view`,
-    /// when one is drawn there (colour not 0, depth at least 1); fading
-    /// never uncovers it.
-    pub(super) fn group_at(&self, view: MapView, point: [i32; 2]) -> Option<u16> {
+    /// when one is drawn there (colour not 0, depth at least 1) and `fade`
+    /// does not dissolve it: a foreground pixel the cursor fade removes, or
+    /// that the player's mask draws with a weight other than 0, covers
+    /// nothing (SPEC-022 §3.17.7).
+    pub(super) fn group_at(&self, view: MapView, point: [i32; 2], fade: &Fade) -> Option<u16> {
         let offset = self.canvas_offset(&view)?;
         let x = i64::from(point[0]).checked_sub(offset[0])?;
         let y = i64::from(point[1]).checked_sub(offset[1])?;
@@ -147,8 +158,15 @@ impl BackdropView<'_> {
             return None;
         }
         let rect = tile.rect();
-        let (colour, depth, _) = tile.pixel((x - rect[0]) as usize, (y - rect[1]) as usize);
-        (colour != 0 && depth >= 1).then(|| depth - 1)
+        let (colour, depth, bit) = tile.pixel((x - rect[0]) as usize, (y - rect[1]) as usize);
+        if colour == 0 || depth == 0 {
+            return None;
+        }
+        let hex = depth - 1;
+        match fade.shade(hex, bit, point.map(i64::from)) {
+            Shade::Opaque | Shade::Masked(0) => Some(hex),
+            Shade::Removed | Shade::Masked(_) => None,
+        }
     }
 }
 
@@ -302,6 +320,12 @@ pub(super) struct Layout {
 }
 
 impl Layout {
+    fn floor_push(&mut self, pixel: Pixel) {
+        match &mut self.floor {
+            Some(floor) => floor.push(pixel),
+            None => self.floor = Some(Group::new(pixel)),
+        }
+    }
     /// The backdrop's pixels on `view`'s canvas; `None` when it does not
     /// apply to the view. A tile with a depth value above 40000 draws
     /// nothing.
@@ -335,11 +359,20 @@ impl Layout {
                         fade,
                     };
                     if depth == 0 {
-                        match &mut layout.floor {
-                            Some(floor) => floor.push(pixel),
-                            None => layout.floor = Some(Group::new(pixel)),
-                        }
+                        layout.floor_push(pixel);
                     } else {
+                        // The under-floor colour of a foreground pixel
+                        // draws in the floor pass: every later draw at the
+                        // point goes over it, and it shows exactly where
+                        // the group pixel is faded (SPEC-022 §3.17.10).
+                        let under = tile.under_at(tx, ty);
+                        if fade && under != 0 {
+                            layout.floor_push(Pixel {
+                                colour: under,
+                                fade: false,
+                                ..pixel
+                            });
+                        }
                         layout
                             .groups
                             .entry(depth - 1)
@@ -391,11 +424,19 @@ pub(super) struct Fade<'a> {
 
 impl<'a> Fade<'a> {
     pub(super) fn new(view: MapView, scene: &MapScene<'a>) -> Self {
-        let player = scene
-            .cutout
+        Self::of(view, scene.cutout, scene.roof_cutaway)
+    }
+    /// The fade rules of a refresh of `view` with this player cutout and
+    /// this roof peek: what the drawing and the picking both read.
+    pub(super) fn of(
+        view: MapView,
+        cutout: Option<&'a Cutout<'a>>,
+        roof_cutaway: Option<RoofCutaway>,
+    ) -> Self {
+        let player = cutout
             .filter(|cut| !cut.hidden)
             .and_then(|cut| Some((cut.hex, cut, cut.origin(view)?)));
-        let cursor = scene.roof_cutaway.and_then(|cutaway| {
+        let cursor = roof_cutaway.and_then(|cutaway| {
             let center = [
                 i32::try_from(cutaway.center[0]).ok()?,
                 i32::try_from(cutaway.center[1]).ok()?,

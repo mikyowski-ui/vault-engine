@@ -3218,7 +3218,8 @@ SPEC-022 section 3.17 has the byte layout. In short: the index names a chunk siz
 were made for, and for each elevation the image size, the hex and image pixel that
 place it on the map, which chunks exist, and which objects it replaces. A chunk holds
 a colour plane of palette indexes (0 is transparent), an optional depth plane of
-16-bit values and an optional fade plane of one bit per pixel.
+16-bit values, an optional fade plane of one bit per pixel and an optional under-floor
+plane of palette indexes.
 
 - **Depth.** 0 is floor. A value D from 1 to 40000 puts the pixel in the group of hex
   D - 1: it draws after everything upright on hexes up to that one and before
@@ -3228,7 +3229,15 @@ a colour plane of palette indexes (0 is transparent), an optional depth plane of
 - **Fade.** A pixel with its fade bit set, in a group past the player's hex, is drawn
   through the player's see-through mask, so a front wall never hides the player. With
   the roof peek on (`roof_peek = "cursor_xray"`, or Alt held), such pixels past the
-  hex under the cursor dissolve inside the peek's disc too.
+  hex under the cursor dissolve inside the peek's disc too. Where such a pixel is
+  faded, the pointer picks what shows behind it; where it is not, the painted wall
+  covers what is behind it as a wall sprite would.
+- **Under-floor.** Plane bit 3 (`0x08`) adds one palette index per pixel, after the
+  other planes. Under a faded wall pixel that colour is drawn as floor, beneath the
+  player and every object, so a map with no floor tiles shows painted floor behind a
+  faded wall, not the empty canvas. 0 leaves the floor tile underneath. Files without
+  the bit are read as before; an engine older than this plane refuses a file that
+  sets it and draws the map without its backdrop.
 - **Suppression.** An elevation may hide its wall-category objects, a list of PIDs, or
   both. A hidden object still blocks, stops sight, is saved and is seen by scripts; it
   is not drawn, outlined or picked. A door in the list is ignored and still draws.

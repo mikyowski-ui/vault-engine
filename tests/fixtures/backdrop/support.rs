@@ -52,6 +52,20 @@ fn zlib_stored(data: &[u8]) -> Vec<u8> {
 /// chunks present) at chunk size `chunk_size` (64, 128, 256 or 512);
 /// `zlib` selects compression 1.
 pub fn build(chunk_size: u16, zlib: bool, palette_hash: u64, elevations: &[Elevation]) -> Backdrop {
+    build_with_under(chunk_size, zlib, palette_hash, elevations, &[])
+}
+
+/// [`build`] with the revision 6 under-floor colour plane (plane bit 3,
+/// SPEC-022 section 3.17.10): `under[i]`, when present and `Some`, is
+/// elevation `i`'s `width * height` under-floor palette indexes, written
+/// last in each chunk's payload. Without any, the bytes are [`build`]'s.
+pub fn build_with_under(
+    chunk_size: u16,
+    zlib: bool,
+    palette_hash: u64,
+    elevations: &[Elevation],
+    under: &[Option<Vec<u8>>],
+) -> Backdrop {
     let s = u32::from(chunk_size);
     let mut index = Vec::new();
     index.extend_from_slice(b"VBKD");
@@ -62,8 +76,12 @@ pub fn build(chunk_size: u16, zlib: bool, palette_hash: u64, elevations: &[Eleva
     index.extend_from_slice(&[0; 6]);
     index.extend_from_slice(&palette_hash.to_be_bytes());
     let mut chunks = Vec::new();
-    for e in elevations {
-        let planes = 1 | u8::from(e.depth.is_some()) << 1 | u8::from(e.fade.is_some()) << 2;
+    for (i, e) in elevations.iter().enumerate() {
+        let under = under.get(i).and_then(Option::as_deref);
+        let planes = 1
+            | u8::from(e.depth.is_some()) << 1
+            | u8::from(e.fade.is_some()) << 2
+            | u8::from(under.is_some()) << 3;
         let (columns, rows) = (e.width.div_ceil(s), e.height.div_ceil(s));
         index.extend_from_slice(&[e.elevation, planes, e.suppression, 0]);
         index.extend_from_slice(&e.origin_hex.to_be_bytes());
@@ -81,7 +99,7 @@ pub fn build(chunk_size: u16, zlib: bool, palette_hash: u64, elevations: &[Eleva
                     e.elevation,
                     column as u16,
                     row as u16,
-                    chunk(e, s, zlib, planes, column, row),
+                    chunk(e, under, s, zlib, planes, column, row),
                 ));
             }
         }
@@ -96,7 +114,15 @@ pub fn build(chunk_size: u16, zlib: bool, palette_hash: u64, elevations: &[Eleva
     Backdrop { index, chunks }
 }
 
-fn chunk(e: &Elevation, s: u32, zlib: bool, planes: u8, column: u32, row: u32) -> Vec<u8> {
+fn chunk(
+    e: &Elevation,
+    under: Option<&[u8]>,
+    s: u32,
+    zlib: bool,
+    planes: u8,
+    column: u32,
+    row: u32,
+) -> Vec<u8> {
     let (x0, y0) = (column * s, row * s);
     let (w, h) = ((e.width - x0).min(s), (e.height - y0).min(s));
     let pixel = |x: u32, y: u32| ((y0 + y) * e.width + x0 + x) as usize;
@@ -124,6 +150,13 @@ fn chunk(e: &Elevation, s: u32, zlib: bool, planes: u8, column: u32, row: u32) -
                     }
                 }
                 payload.push(bits);
+            }
+        }
+    }
+    if let Some(under) = under {
+        for y in 0..h {
+            for x in 0..w {
+                payload.push(under[pixel(x, y)]);
             }
         }
     }

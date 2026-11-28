@@ -7,19 +7,19 @@
 use super::*;
 use crate::map_preview::{
     MapPreview, SharedRenderer,
-    test_support::{cpu_renderer, gpu_lock, gpu_renderer, load, synthetic_corpus},
+    test_support::{cpu_renderer, gpu_lock, gpu_renderer, load, npc, synthetic_corpus},
 };
 use std::{
     path::Path,
     sync::{Arc, Mutex},
 };
-use vault_core::ObjectRef;
+use vault_core::{ObjectRef, ui::cursor::Mode};
 use vault_fixtures::{
-    backdrop::{Backdrop as Files, Elevation, build},
+    backdrop::{Backdrop as Files, Elevation, build, build_with_under},
     world as fixture,
 };
-use vault_formats::pro::Category;
-use vault_render::{IndexedImage, map::object_sprite};
+use vault_formats::pro::{BasicFlags, Category};
+use vault_render::{EnhancedLayout, IndexedImage, map::object_sprite};
 use winit::keyboard::KeyCode;
 
 /// An unlit index (229-255 never go through the intensity table, brief
@@ -340,10 +340,19 @@ fn the_backdrop_shows_in_place_on_the_enhanced_canvas_at_every_zoom() {
 /// The corpus with the see-through cutout's mask: `egg.frm`, interface
 /// art row 2, 129 by 98 at weight 61 throughout.
 fn with_egg(root: &Path) {
+    with_egg_weight(root, EGG_WEIGHT);
+}
+
+/// The egg fixture's weight.
+const EGG_WEIGHT: u8 = 61;
+
+/// [`with_egg`] at `weight` throughout (0: the mask leaves every pixel
+/// opaque).
+fn with_egg_weight(root: &Path, weight: u8) {
     let dir = root.join("art/intrface");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("intrface.lst"), b"none0.frm\nnone1.frm\negg.frm\n").unwrap();
-    std::fs::write(dir.join("egg.frm"), fixture::frm(129, 98, 61)).unwrap();
+    std::fs::write(dir.join("egg.frm"), fixture::frm(129, 98, weight)).unwrap();
 }
 
 /// The Vanilla view of a group of hex `group` over the player (400 by 300
@@ -730,6 +739,7 @@ fn chunk(bytes: usize) -> Arc<BackdropChunk> {
         colour: vec![1; bytes],
         depth: None,
         fade: None,
+        under: None,
     })
 }
 
@@ -792,4 +802,733 @@ fn a_tiny_cache_budget_draws_the_same_canvas() {
     }
     tiny.backdrops.get_mut().set_budget(1);
     assert!(tiny.backdrops.borrow().cached().is_empty());
+}
+
+// SPEC-022 revision 6: picking through faded pixels (§3.17.7) and the
+// under-floor colour plane (§3.17.10), end to end through the session.
+
+/// An unlit under-floor colour (229-255 never go through the intensity
+/// table, so the floor pass draws it as it is).
+const UNDER: u8 = 242;
+/// The player's hex in the synthetic map.
+const PLAYER_HEX: i32 = 20100;
+/// A group hex in front of every object near the player: past the
+/// player's hex and at or past the NPC's (20099), the container's (20300)
+/// and the door's (20301).
+const FRONT: u16 = 20301;
+/// The wall's size and the image pixel placed on the player's hex.
+const WALL: [u32; 2] = [400, 300];
+const WALL_ORIGIN: [i32; 2] = [200, 150];
+
+/// Write a [`WALL`] of [`GROUP`] around the player's hex, every pixel of
+/// group hex `group`, with or without fade bits, with suppression
+/// `suppression`, and with the under-floor plane `under` (one value for
+/// every pixel) when given.
+fn wall(root: &Path, group: u16, fade: bool, under: Option<u8>, suppression: u8) {
+    let mut elevation = uniform(WALL, PLAYER_HEX, WALL_ORIGIN, GROUP, Some(group + 1), fade);
+    elevation.suppression = suppression;
+    let under = under.map(|value| vec![value; (WALL[0] * WALL[1]) as usize]);
+    let files = build_with_under(128, false, palette_hash(root), &[elevation], &[under]);
+    write(root, &files);
+}
+
+/// `object`'s sprite centre in `view`.
+fn centre(preview: &MapPreview, view: MapView, object: ObjectRef) -> [i64; 2] {
+    let (corner, size) = sprite(preview, view, object);
+    [corner[0] + size[0] / 2, corner[1] + size[1] / 2]
+}
+
+/// The objects a front wall hides near the player, each with its sprite
+/// centre in `view`: the NPC (a critter), the container on hex 20300 and
+/// the door (scenery).
+fn behind(preview: &MapPreview, view: MapView) -> Vec<(ObjectRef, [i32; 2])> {
+    let world = &preview.host.world;
+    let container = world
+        .iter()
+        .find(|(_, object)| object.category() == Category::Item && object.raw.hex == Some(20300))
+        .unwrap()
+        .0;
+    [npc(preview), container, first(preview, Category::Scenery)]
+        .into_iter()
+        .map(|object| (object, centre(preview, view, object).map(|v| v as i32)))
+        .collect()
+}
+
+/// The rectangle `[x0, y0, x1, y1]` of the player's mask in `view` with
+/// the player on `hex` (SPEC-014 §3.37: the hex centre less (64, 72)).
+fn mask_rect(view: &MapView, hex: i32) -> [i64; 4] {
+    let [x, y] = view.grid.hex_center(hex).unwrap();
+    [x - 64, y - 72, x - 64 + 129, y - 72 + 98]
+}
+
+fn inside([x0, y0, x1, y1]: [i64; 4], [x, y]: [i64; 2]) -> bool {
+    (x0..x1).contains(&x) && (y0..y1).contains(&y)
+}
+
+/// The Vanilla view's first frame of the map at `root`, on `renderer`.
+fn vanilla_frame(root: &Path, renderer: Option<SharedRenderer>) -> (MapPreview, IndexedImage) {
+    let mut preview = open(root);
+    if let Some(renderer) = renderer {
+        preview.set_scene_renderer(renderer);
+    }
+    preview.tick(16).unwrap();
+    let image = preview.map_view_image().unwrap();
+    (preview, image)
+}
+
+/// The player's mask covers each object's centre, and the front wall is
+/// drawn there through it (its colour does not show); the pick reaches
+/// each object behind the faded pixels. With the player hidden, moved
+/// away, the wall without fade bits or the mask at weight 0, the same
+/// pixels are the wall's and cover every object there.
+#[test]
+fn a_faded_wall_pixel_in_the_player_mask_does_not_stop_a_pick() {
+    let plain = corpus();
+    with_egg(plain.path());
+    let (mut baseline, _) = vanilla_frame(plain.path(), None);
+    let (who, hex) = player(&baseline);
+    assert_eq!(hex, PLAYER_HEX);
+    assert!(i32::from(FRONT) > hex, "the wall is past the player");
+    let targets = behind(&baseline, baseline.view);
+    let mask = mask_rect(&baseline.view, hex);
+    for &(object, point) in &targets {
+        let hex = baseline.host.world.get(object).unwrap().raw.hex.unwrap();
+        assert!(i32::from(FRONT) >= hex, "the wall covers {object}");
+        assert!(
+            inside(mask, point.map(i64::from)),
+            "{point:?} is in the mask"
+        );
+        assert_eq!(
+            baseline.object_at(point),
+            Some(object),
+            "without a backdrop"
+        );
+    }
+    let faded = corpus();
+    with_egg(faded.path());
+    wall(faded.path(), FRONT, true, None, 0);
+    let (mut preview, image) = vanilla_frame(faded.path(), None);
+    assert!(preview.backdrops.borrow().loaded());
+    for &(object, point) in &targets {
+        assert_ne!(
+            at(&image, point.map(i64::from)),
+            GROUP,
+            "faded at {point:?}"
+        );
+        assert_eq!(
+            preview.object_at(point),
+            Some(object),
+            "picked through the faded wall at {point:?}"
+        );
+    }
+    // A hidden player fades nothing: every wall pixel covers.
+    preview.host.world.get_mut(who).unwrap().raw.flags.0 |= BasicFlags::HIDDEN.0;
+    preview.thaw_view();
+    let image = preview.map_view_image().unwrap();
+    for &(_, point) in &targets {
+        assert_eq!(
+            at(&image, point.map(i64::from)),
+            GROUP,
+            "opaque at {point:?}"
+        );
+        assert_eq!(preview.object_at(point), None, "covered at {point:?}");
+    }
+    // The player ten rows up: the group is still past the player's hex,
+    // but the mask's rectangle ends above the objects.
+    let (mut preview, _) = vanilla_frame(faded.path(), None);
+    let far = PLAYER_HEX - 10 * 200;
+    for preview in [&mut baseline, &mut preview] {
+        preview.host.world.move_object(who, far, 0, false).unwrap();
+        preview.thaw_view();
+    }
+    assert!(i32::from(FRONT) > far);
+    let image = preview.map_view_image().unwrap();
+    assert_eq!(behind(&preview, preview.view), targets, "the view stayed");
+    let mask = mask_rect(&preview.view, far);
+    for &(object, point) in &targets {
+        assert!(
+            !inside(mask, point.map(i64::from)),
+            "{point:?} left the mask"
+        );
+        assert_eq!(
+            baseline.object_at(point),
+            Some(object),
+            "without a backdrop"
+        );
+        assert_eq!(
+            at(&image, point.map(i64::from)),
+            GROUP,
+            "opaque at {point:?}"
+        );
+        assert_eq!(preview.object_at(point), None, "covered at {point:?}");
+    }
+    // Without fade bits the wall covers inside the mask.
+    let opaque = corpus();
+    with_egg(opaque.path());
+    wall(opaque.path(), FRONT, false, None, 0);
+    let (preview, image) = vanilla_frame(opaque.path(), None);
+    for &(_, point) in &targets {
+        assert_eq!(
+            at(&image, point.map(i64::from)),
+            GROUP,
+            "opaque at {point:?}"
+        );
+        assert_eq!(preview.object_at(point), None, "covered at {point:?}");
+    }
+    // A mask of weight 0 leaves the faded pixels opaque, and they cover.
+    let zero = corpus();
+    with_egg_weight(zero.path(), 0);
+    wall(zero.path(), FRONT, true, None, 0);
+    let (preview, _) = vanilla_frame(zero.path(), None);
+    for &(_, point) in &targets {
+        assert_eq!(preview.object_at(point), None, "m = 0 covers at {point:?}");
+    }
+}
+
+/// An arrow-mode click on the NPC behind the faded wall selects it and
+/// runs its default action, Talk: four seconds later its conversation is
+/// open. Behind the same wall without fade bits the click selects nothing
+/// and no conversation opens.
+#[test]
+fn an_arrow_click_through_a_faded_wall_selects_the_object_behind_it() {
+    let clicked = |fade: bool| {
+        let dir = corpus();
+        with_egg(dir.path());
+        wall(dir.path(), FRONT, fade, None, 0);
+        let (mut preview, _) = vanilla_frame(dir.path(), None);
+        let target = npc(&preview);
+        let point = centre(&preview, preview.view, target).map(|v| v as i32);
+        preview.hud.mode = Mode::Arrow;
+        preview.click(point, false);
+        preview.release(Some(point), false);
+        let mut now = 16;
+        for _ in 0..100 {
+            now += 40;
+            preview.tick(now).unwrap();
+        }
+        (preview.selected, target, preview.host.world.dialogue.open)
+    };
+    let (selected, target, talking) = clicked(true);
+    assert_eq!(selected, Some(target));
+    assert!(talking, "the click's Talk opened the NPC's conversation");
+    let (selected, _, talking) = clicked(false);
+    assert_eq!(selected, None);
+    assert!(!talking);
+}
+
+/// The pointer at surface point `point` of `layout`, as the shell reports
+/// it.
+fn pointer_at(layout: &EnhancedLayout, point: [f64; 2]) -> crate::enhanced::PointerAt {
+    crate::enhanced::PointerAt {
+        ui: layout.ui_pixel(point),
+        world: layout.world_point(point),
+        side: layout.in_side_panel(point),
+    }
+}
+
+/// The surface point at the middle of canvas pixel `pixel`.
+fn surface(layout: &EnhancedLayout, pixel: [i64; 2]) -> [f64; 2] {
+    let per_world = f64::from(layout.ui_scale * layout.zoom);
+    [0, 1].map(|axis| f64::from(layout.world_rect[axis]) + (pixel[axis] as f64 + 0.5) * per_world)
+}
+
+/// The unlocked `enhanced` canvas (1920 by 1080 surface, zoom 1, arrow
+/// mode) of the map at `root` under roof peek `peek`, with the pointer on
+/// the canvas pixel `aim` picks in the canvas's view; the preview, the
+/// view and the canvas.
+fn peek_canvas(
+    root: &Path,
+    peek: crate::enhanced::RoofPeek,
+    renderer: Option<SharedRenderer>,
+    aim: impl Fn(&MapPreview, MapView) -> [i64; 2],
+) -> (MapPreview, MapView, IndexedImage) {
+    let mut preview = open(root);
+    if let Some(renderer) = renderer {
+        preview.set_scene_renderer(renderer);
+    }
+    preview.hud.mode = Mode::Arrow;
+    preview.set_enhanced(Some(crate::enhanced::EnhancedSettings {
+        smooth_camera: false,
+        roof_peek: peek,
+        ..Default::default()
+    }));
+    preview.tick(16).unwrap();
+    let layout = EnhancedLayout::compute([1920, 1080], None, preview.enhanced_zoom()).unwrap();
+    preview.enhanced_frame(&layout).unwrap().unwrap();
+    let view = preview.enhanced_view().unwrap();
+    let pixel = aim(&preview, view);
+    preview.enhanced_pointer(pointer_at(&layout, surface(&layout, pixel)));
+    assert!(preview.pointer.world);
+    assert_eq!(preview.pointer.at, Some(pixel.map(|v| v as i32)));
+    let frame = preview.enhanced_frame(&layout).unwrap().unwrap();
+    assert_eq!(
+        preview.enhanced_view().unwrap().grid.origin,
+        view.grid.origin
+    );
+    (preview, view, frame.world)
+}
+
+/// The hex under the roof peek's centre for a pick at canvas `point`.
+fn peek_hex(preview: &MapPreview, point: [i32; 2]) -> Option<i32> {
+    let (tile, _, cutaway) = preview.enhanced_pick(point)?;
+    let center = cutaway?.center.map(|v| v as i32);
+    tile.grid.pick_hex(center)
+}
+
+/// Under the `enhanced` cursor X-ray, a foreground group past the hex
+/// under the pointer is dissolved where the peek removes roofs: with the
+/// pointer on the NPC behind it, the canvas shows the NPC there and the
+/// pick reaches it; with the peek off, the wall shows and covers it. The
+/// group is the NPC's own hex, not past the player's, so the player's
+/// mask fades nothing here. In the peek's dithered ring each sprite pixel
+/// picks exactly as the canvas shows it. The instanced path draws the
+/// same canvas.
+#[test]
+fn the_roof_peek_lets_the_pointer_pick_through_a_faded_wall() {
+    use crate::enhanced::RoofPeek;
+    const GROUP_HEX: u16 = 20099;
+    let on_npc = |preview: &MapPreview, view: MapView| centre(preview, view, npc(preview));
+    let plain = corpus();
+    with_egg(plain.path());
+    let (base, _, base_canvas) = peek_canvas(plain.path(), RoofPeek::CursorXray, None, on_npc);
+    let target = npc(&base);
+    let point = base.pointer.at.unwrap();
+    assert_eq!(base.object_at(point), Some(target), "without a backdrop");
+    let dir = corpus();
+    with_egg(dir.path());
+    wall(dir.path(), GROUP_HEX, true, None, 0);
+    let (on, _, canvas) = peek_canvas(dir.path(), RoofPeek::CursorXray, None, on_npc);
+    assert_eq!(on.pointer.at, Some(point));
+    let npc_hex = on.host.world.get(target).unwrap().raw.hex.unwrap();
+    assert_eq!(npc_hex, i32::from(GROUP_HEX), "the group covers the NPC");
+    assert!(i32::from(GROUP_HEX) <= PLAYER_HEX, "not past the player");
+    let cursor = peek_hex(&on, point).expect("the cursor X-ray peeks");
+    assert!(cursor < i32::from(GROUP_HEX), "{cursor}");
+    let pixel = point.map(i64::from);
+    assert_eq!(at(&canvas, pixel), at(&base_canvas, pixel), "the NPC shows");
+    assert_ne!(at(&canvas, pixel), GROUP);
+    assert_eq!(on.object_at(point), Some(target), "picked through the peek");
+    let (_, _, instanced) = peek_canvas(
+        dir.path(),
+        RoofPeek::CursorXray,
+        Some(cpu_renderer()),
+        on_npc,
+    );
+    assert!(instanced.pixels() == canvas.pixels(), "the paths differ");
+    // The peek off: the wall shows and covers.
+    let (off, _, canvas) = peek_canvas(dir.path(), RoofPeek::Vanilla, None, on_npc);
+    assert_eq!(peek_hex(&off, point), None);
+    assert_eq!(at(&canvas, pixel), GROUP, "the wall shows");
+    assert_eq!(off.object_at(point), None, "covered without the peek");
+    // The pointer 115 pixels above the NPC: its sprite lies in the ring
+    // (96 to 144 pixels out at zoom 1), dithered.
+    let above = |preview: &MapPreview, view: MapView| {
+        let [x, y] = on_npc(preview, view);
+        [x, y - 115]
+    };
+    let (ring, view, canvas) = peek_canvas(dir.path(), RoofPeek::CursorXray, None, above);
+    let cursor = peek_hex(&ring, ring.pointer.at.unwrap()).unwrap();
+    assert!(cursor < i32::from(GROUP_HEX), "{cursor}");
+    let (corner, size) = sprite(&ring, view, target);
+    let (mut shown, mut covered) = (0, 0);
+    for y in corner[1]..corner[1] + size[1] {
+        for x in corner[0]..corner[0] + size[0] {
+            let visible = at(&canvas, [x, y]) != GROUP;
+            let picked = ring.object_at([x as i32, y as i32]) == Some(target);
+            assert_eq!(picked, visible, "({x}, {y})");
+            shown += usize::from(visible);
+            covered += usize::from(!visible);
+        }
+    }
+    assert!(shown > 0 && covered > 0, "{shown} shown, {covered} covered");
+}
+
+/// [`corpus`] whose map has no floor tile on elevation 0: its one tile
+/// square (5050, floor and roof tile 2) becomes the blank tile like every
+/// other square.
+fn floorless_corpus() -> tempfile::TempDir {
+    let dir = corpus();
+    let path = dir.path().join("maps/synth.map");
+    let mut bytes = std::fs::read(&path).unwrap();
+    // The 248-byte header, then elevation 0's squares.
+    let square = 248 + 5050 * 4;
+    assert_eq!(bytes[square..square + 4], 0x0002_0002_u32.to_be_bytes());
+    bytes[square..square + 4].copy_from_slice(&0x0001_0001_u32.to_be_bytes());
+    std::fs::write(&path, bytes).unwrap();
+    with_egg(dir.path());
+    dir
+}
+
+/// The floorless corpus with the front wall (fade bits per `fade`,
+/// under-floor `under`).
+fn floorless(fade: bool, under: Option<u8>) -> tempfile::TempDir {
+    let dir = floorless_corpus();
+    wall(dir.path(), FRONT, fade, under, 0);
+    dir
+}
+
+/// The canvas pixel 110 pixels left of and 60 above the player's sprite
+/// centre: on the wall, left of the player's mask, over no object.
+fn beside_player(preview: &MapPreview, view: MapView) -> [i64; 2] {
+    let [x, y] = centre(preview, view, player(preview).0);
+    [x - 110, y - 60]
+}
+
+/// The two frames of a floorless scene, each on its own `renderer()`: the
+/// Vanilla view (the player's mask fades the wall) and the cursor X-ray
+/// canvas beside the player.
+fn floorless_frames(
+    root: &Path,
+    renderer: impl Fn() -> Option<SharedRenderer>,
+) -> [IndexedImage; 2] {
+    let (_, vanilla) = vanilla_frame(root, renderer());
+    let (_, _, canvas) = peek_canvas(
+        root,
+        crate::enhanced::RoofPeek::CursorXray,
+        renderer(),
+        beside_player,
+    );
+    [vanilla, canvas]
+}
+
+/// SPEC-022 §3.17.10 on a map with no floor tile: a `.bkd` with plane bit
+/// 3 loads, and where the player's mask blends the front wall the blend's
+/// destination is the under-floor colour (without the plane, the cleared
+/// canvas); where the cursor X-ray's inner disc removes the wall the
+/// canvas holds the under-floor colour exactly (without the plane, the
+/// cleared canvas). Outside the fades the frames are the same with and
+/// without the plane. The instanced path (CPU executor, and the GPU when
+/// there is one) draws the same frames, without refusing a refresh.
+#[test]
+fn the_under_floor_plane_fills_the_faded_wall_on_a_floorless_map() {
+    use crate::enhanced::RoofPeek;
+    // The map really has no floor: every square of elevation 0 is the
+    // blank tile, and the plain frame is the cleared canvas but for the
+    // objects' sprites.
+    let plain = floorless_corpus();
+    let (preview, image) = vanilla_frame(plain.path(), None);
+    let squares = preview.host.world.map.tiles[0].as_ref().unwrap();
+    assert!(squares.iter().all(|square| square.word & 0xffff == 1));
+    let sprites: Vec<_> = preview
+        .host
+        .world
+        .iter()
+        .map(|(object, _)| sprite(&preview, preview.view, object))
+        .collect();
+    let on_sprite = |sprites: &[([i64; 2], [i64; 2])], p: [i64; 2]| {
+        sprites.iter().any(|&(corner, size)| {
+            inside(
+                [
+                    corner[0],
+                    corner[1],
+                    corner[0] + size[0],
+                    corner[1] + size[1],
+                ],
+                p,
+            )
+        })
+    };
+    let cleared = 0;
+    for y in 0..i64::from(image.height()) {
+        for x in 0..i64::from(image.width()) {
+            if !on_sprite(&sprites, [x, y]) {
+                assert_eq!(at(&image, [x, y]), cleared, "({x}, {y}) is drawn");
+            }
+        }
+    }
+    let (_, _, plain_canvas) = peek_canvas(plain.path(), RoofPeek::CursorXray, None, beside_player);
+    // The expected blend: the wall relit at its group's level without the
+    // 229-255 exemption, over the destination at the egg's weight.
+    let world = &preview.host.world;
+    let light = world.tile_light[0][usize::from(FRONT)]
+        .min(65536)
+        .max(i64::from(world.ambient));
+    let level = (light.clamp(0, 65536) / 512) as usize;
+    let palette = preview.game_palette();
+    let relit = palette.intensity_table()[usize::from(GROUP) * 256 + level];
+    let over_under = palette.mask_blend(relit, UNDER, EGG_WEIGHT);
+    let over_cleared = palette.mask_blend(relit, cleared, EGG_WEIGHT);
+    assert_ne!(over_under, over_cleared);
+    let with = floorless(true, Some(UNDER));
+    let without = floorless(true, None);
+    let (loaded, _) = vanilla_frame(with.path(), None);
+    assert!(loaded.backdrops.borrow().loaded(), "plane bit 3 loads");
+    let [vanilla, canvas] = floorless_frames(with.path(), || None);
+    let [vanilla_without, canvas_without] = floorless_frames(without.path(), || None);
+    // The Vanilla view: the mask's blends, and the same frame elsewhere.
+    let mask = mask_rect(&preview.view, PLAYER_HEX);
+    let (mut blended, mut equal) = (0, 0);
+    for y in 0..i64::from(vanilla.height()) {
+        for x in 0..i64::from(vanilla.width()) {
+            let p = [x, y];
+            if !inside(mask, p) {
+                assert_eq!(at(&vanilla, p), at(&vanilla_without, p), "{p:?}");
+                equal += 1;
+            } else if !on_sprite(&sprites, p) {
+                assert_eq!(at(&vanilla, p), over_under, "{p:?}");
+                assert_eq!(at(&vanilla_without, p), over_cleared, "{p:?}");
+                blended += 1;
+            }
+        }
+    }
+    assert!(blended > 9000 && equal > 0, "{blended} {equal}");
+    // The cursor X-ray canvas: the inner disc (96 pixels at zoom 1) holds
+    // the under-floor colour on the wall, off the mask and every sprite.
+    let (peek, view, _) = peek_canvas(with.path(), RoofPeek::CursorXray, None, beside_player);
+    let centre_px = peek.pointer.at.unwrap();
+    let cursor = peek_hex(&peek, centre_px).unwrap();
+    assert!(cursor < i32::from(FRONT), "{cursor}");
+    let mask = mask_rect(&view, PLAYER_HEX);
+    let corner = offset(&view, PLAYER_HEX, WALL_ORIGIN);
+    let wall_rect = [
+        corner[0],
+        corner[1],
+        corner[0] + i64::from(WALL[0]),
+        corner[1] + i64::from(WALL[1]),
+    ];
+    let mut revealed = 0;
+    for dy in -80_i64..=80 {
+        for dx in -80_i64..=80 {
+            if dx * dx + dy * dy > 80 * 80 {
+                continue;
+            }
+            let p = [i64::from(centre_px[0]) + dx, i64::from(centre_px[1]) + dy];
+            if inside(mask, p) || !inside(wall_rect, p) || at(&plain_canvas, p) != cleared {
+                continue;
+            }
+            assert_eq!(at(&canvas, p), UNDER, "{p:?}");
+            assert_eq!(at(&canvas_without, p), cleared, "{p:?}");
+            revealed += 1;
+        }
+    }
+    assert!(revealed > 10000, "{revealed}");
+    // Both paths.
+    let renderer = cpu_renderer();
+    for (dir, expected) in [
+        (&with, [&vanilla, &canvas]),
+        (&without, [&vanilla_without, &canvas_without]),
+    ] {
+        let frames = floorless_frames(dir.path(), || Some(renderer.clone()));
+        for (index, (image, expected)) in frames.iter().zip(expected).enumerate() {
+            assert!(
+                image.pixels() == expected.pixels(),
+                "frame {index} differs between the paths"
+            );
+        }
+    }
+    let totals = renderer.session_totals();
+    assert_eq!(
+        totals.refused,
+        0,
+        "{totals:?} {:?}",
+        renderer.logged_causes()
+    );
+    assert!(totals.instanced >= 4, "{totals:?}");
+    let _gpu = gpu_lock();
+    if let Some(gpu) = gpu_renderer() {
+        let renderer = SharedRenderer::from_renderer(gpu);
+        let frames = floorless_frames(with.path(), || Some(renderer.clone()));
+        for (index, (image, expected)) in frames.iter().zip([&vanilla, &canvas]).enumerate() {
+            assert!(
+                image.pixels() == expected.pixels(),
+                "GPU frame {index} differs from the reference"
+            );
+        }
+        let totals = renderer.session_totals();
+        println!("GPU under-floor frames: {totals:?}");
+        assert_eq!(
+            totals.refused,
+            0,
+            "{totals:?} {:?}",
+            renderer.logged_causes()
+        );
+        drop(frames);
+        drop(renderer);
+    }
+}
+
+/// A version-1 file set without plane bit 3 draws as revision 5 did: the
+/// same scenes with an under-floor plane of zeros, or with non-zero
+/// under-floor values under pixels that are not foreground (no fade bits),
+/// draw byte for byte the frames of the plane-less files.
+#[test]
+fn an_unused_under_floor_plane_changes_no_canvas_byte() {
+    let without = floorless_frames(floorless(true, None).path(), || None);
+    let zeros = floorless_frames(floorless(true, Some(0)).path(), || None);
+    for (index, (image, expected)) in zeros.iter().zip(&without).enumerate() {
+        assert!(
+            image.pixels() == expected.pixels(),
+            "zeros: frame {index} differs"
+        );
+    }
+    let opaque = floorless_frames(floorless(false, None).path(), || None);
+    let ignored = floorless_frames(floorless(false, Some(UNDER)).path(), || None);
+    for (index, (image, expected)) in ignored.iter().zip(&opaque).enumerate() {
+        assert!(
+            image.pixels() == expected.pixels(),
+            "no fade: frame {index} differs"
+        );
+    }
+    assert!(
+        opaque[0].pixels() != without[0].pixels(),
+        "the mask fades the wall"
+    );
+}
+
+/// A chunk whose plane byte disagrees with its elevation record about
+/// plane bit 3 (either way) disables the elevation for the session with
+/// one warning: it draws without the backdrop and without suppression.
+#[test]
+fn a_chunk_disagreeing_about_the_under_floor_plane_disables_the_elevation() {
+    let plain = corpus();
+    let mut baseline = open(plain.path());
+    baseline.tick(16).unwrap();
+    let base = baseline.map_view_image().unwrap();
+    for index_has_plane in [true, false] {
+        let dir = corpus();
+        let mut walls = uniform(
+            [300, 200],
+            PLAYER_HEX,
+            [150, 100],
+            GROUP,
+            Some(FRONT + 1),
+            true,
+        );
+        walls.suppression = 1;
+        let under = index_has_plane.then(|| vec![UNDER; 300 * 200]);
+        write(
+            dir.path(),
+            &build_with_under(64, false, palette_hash(dir.path()), &[walls], &[under]),
+        );
+        let chunk = dir.path().join("maps/synth/e0/2_1.bkc");
+        let mut bytes = std::fs::read(&chunk).unwrap();
+        assert_eq!(bytes[7] & 0x08 != 0, index_has_plane);
+        bytes[7] ^= 0x08;
+        std::fs::write(&chunk, bytes).unwrap();
+        let ((images, loaded, prepared), warnings) = backdrop_warnings(|| {
+            let mut preview = open(dir.path());
+            preview.tick(16).unwrap();
+            let images: Vec<_> = (0..3)
+                .map(|_| {
+                    preview.thaw_view();
+                    preview.map_view_image().unwrap()
+                })
+                .collect();
+            let view = preview.view;
+            let backdrops = preview.backdrops.get_mut();
+            let prepared = backdrops
+                .prepare(&*preview.host.assets.vfs, &view)
+                .is_some();
+            (images, backdrops.loaded(), prepared)
+        });
+        let case = if index_has_plane { "index" } else { "chunk" };
+        assert!(loaded, "{case}: the index itself is valid");
+        assert!(!prepared, "{case}: the elevation is disabled");
+        assert_eq!(warnings.len(), 1, "{case}: {warnings:?}");
+        for image in images {
+            assert!(
+                image.pixels() == base.pixels(),
+                "{case}: drawn as without it"
+            );
+        }
+    }
+}
+
+fn chunk_with_under(bytes: usize) -> Arc<BackdropChunk> {
+    let mut chunk = Arc::unwrap_or_clone(chunk(bytes));
+    chunk.under = Some(vec![UNDER; bytes]);
+    Arc::new(chunk)
+}
+
+/// The under-floor plane counts its w × h bytes toward the cache budget:
+/// a 100-pixel chunk with it is 200 bytes, so two no longer fit a budget
+/// of 300 that two without it fit.
+#[test]
+fn the_under_floor_plane_counts_toward_the_cache_budget() {
+    let budget = 300;
+    let mut cache = ChunkCache {
+        stamp: 1,
+        ..ChunkCache::default()
+    };
+    cache.insert((0, 0, 0), chunk(100), budget);
+    cache.stamp = 2;
+    cache.insert((0, 0, 1), chunk(100), budget);
+    assert_eq!(cache.bytes, 200);
+    assert_eq!(cache.entries.len(), 2);
+    let mut cache = ChunkCache {
+        stamp: 1,
+        ..ChunkCache::default()
+    };
+    cache.insert((0, 0, 0), chunk_with_under(100), budget);
+    assert_eq!(cache.bytes, 200);
+    cache.stamp = 2;
+    cache.insert((0, 0, 1), chunk_with_under(100), budget);
+    let keys: Vec<_> = cache.entries.keys().copied().collect();
+    assert_eq!(keys, [(0, 0, 1)], "the older chunk is evicted");
+    assert_eq!(cache.bytes, 200);
+    // Through the session: the same backdrop with the plane caches exactly
+    // W × H more bytes.
+    let cached = |under: Option<u8>| {
+        let dir = corpus();
+        wall(dir.path(), FRONT, true, under, 0);
+        let (preview, _) = vanilla_frame(dir.path(), None);
+        let backdrops = preview.backdrops.borrow();
+        (backdrops.cached(), backdrops.cache.bytes)
+    };
+    let (keys, plain) = cached(None);
+    let (keys_under, with) = cached(Some(UNDER));
+    assert_eq!(keys, keys_under);
+    assert_eq!(keys.len(), 12, "every 128-pixel chunk of the wall");
+    assert_eq!(with - plain, (WALL[0] * WALL[1]) as usize);
+}
+
+/// The fixture builder writes SPEC-022 §3.17.10's chunk vector: a stored
+/// 2 by 1 chunk with all four planes is the 16-byte header (planes `0F`,
+/// payload 9) and 9 payload bytes, which parse back with the under-floor
+/// plane; without the plane the planes byte is `07` and the payload ends
+/// after the fade byte.
+#[test]
+fn the_fixture_writes_the_four_plane_chunk_vector() {
+    let elevation = Elevation {
+        elevation: 0,
+        width: 2,
+        height: 1,
+        origin_px: [0, 0],
+        origin_hex: 0,
+        colour: vec![7, 7],
+        depth: Some(vec![0, 0x501D]),
+        fade: Some(vec![false, true]),
+        suppression: 0,
+        pids: Vec::new(),
+    };
+    let header = |planes: u8, length: u8| {
+        [
+            0x56, 0x42, 0x4B, 0x43, 0x00, 0x01, 0x00, planes, 0, 0, 0, 0, 0, 0, 0, length,
+        ]
+    };
+    let four = build_with_under(
+        64,
+        false,
+        0,
+        std::slice::from_ref(&elevation),
+        &[Some(vec![0, 5])],
+    );
+    let mut expected = header(0x0F, 9).to_vec();
+    expected.extend([0x07, 0x07, 0x00, 0x00, 0x50, 0x1D, 0x40, 0x00, 0x05]);
+    assert_eq!(four.chunks.len(), 1);
+    assert_eq!(four.chunks[0].3, expected);
+    assert_eq!(four.chunks[0].3.len(), 25);
+    assert_eq!(four.index[24 + 1], 0x0F, "the elevation record's planes");
+    let index = BackdropIndex::parse(&four.index).unwrap();
+    let chunk = BackdropChunk::parse(&four.chunks[0].3, &index, 0).unwrap();
+    assert_eq!(chunk.under.as_deref(), Some(&[0, 5][..]));
+    let three = build(64, false, 0, std::slice::from_ref(&elevation));
+    let mut expected = header(0x07, 7).to_vec();
+    expected.extend([0x07, 0x07, 0x00, 0x00, 0x50, 0x1D, 0x40]);
+    assert_eq!(three.chunks[0].3, expected);
+    assert_eq!(three.index[24 + 1], 0x07);
+    // The plane-less builder is the old one: `build` and
+    // `build_with_under` without planes write the same bytes.
+    let again = build_with_under(64, false, 0, std::slice::from_ref(&elevation), &[None]);
+    assert!(again.index == three.index && again.chunks == three.chunks);
 }

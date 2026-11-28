@@ -86,7 +86,8 @@ impl ChunkCache {
     fn insert(&mut self, key: ChunkKey, chunk: Arc<BackdropChunk>, budget: usize) {
         let bytes = chunk.colour.len()
             + chunk.depth.as_ref().map_or(0, |depth| 2 * depth.len())
-            + chunk.fade.as_ref().map_or(0, Vec::len);
+            + chunk.fade.as_ref().map_or(0, Vec::len)
+            + chunk.under.as_ref().map_or(0, Vec::len);
         let entry = Entry {
             chunk,
             drawn: self.stamp,
@@ -178,6 +179,7 @@ impl Prepared {
                 colour: &chunk.colour,
                 depth: chunk.depth.as_deref(),
                 fade: chunk.fade.as_deref(),
+                under: chunk.under.as_deref(),
             })
             .collect()
     }

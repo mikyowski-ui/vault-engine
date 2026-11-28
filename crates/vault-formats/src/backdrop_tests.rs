@@ -44,18 +44,22 @@ const COMBOS: [Planes; 4] = [
     Planes {
         depth: false,
         fade: false,
+        under: false,
     },
     Planes {
         depth: true,
         fade: false,
+        under: false,
     },
     Planes {
         depth: false,
         fade: true,
+        under: false,
     },
     Planes {
         depth: true,
         fade: true,
+        under: false,
     },
 ];
 
@@ -78,6 +82,10 @@ fn chunk_for(idx: &BackdropIndex, e: &BackdropElevation, column: u16, row: u16) 
                 .map(|i| ((i * 5 + seed) % 256) as u8)
                 .collect()
         }),
+        under: e
+            .planes
+            .under
+            .then(|| (0..w * h).map(|i| ((i * 5 + seed) % 256) as u8).collect()),
     }
 }
 
@@ -184,7 +192,8 @@ fn chunk_bytes_checked_against_the_tables() {
         e.planes,
         Planes {
             depth: true,
-            fade: true
+            fade: true,
+            under: false,
         }
     );
     assert_eq!(e.origin_hex, 19999);
@@ -222,6 +231,7 @@ fn fade_at_without_plane_and_with_padding() {
         colour: vec![0; 2],
         depth: None,
         fade: None,
+        under: None,
     };
     assert!(!none.fade_at(0, 0));
     // 9 wide: two bytes per row, bit 7 of the second byte is x = 8.
@@ -231,6 +241,7 @@ fn fade_at_without_plane_and_with_padding() {
         colour: vec![0; 18],
         depth: None,
         fade: Some(vec![0x01, 0x80, 0x80, 0x00]),
+        under: None,
     };
     assert!(wide.fade_at(7, 0) && wide.fade_at(8, 0) && wide.fade_at(0, 1));
     assert!(!wide.fade_at(6, 0) && !wide.fade_at(8, 1) && !wide.fade_at(9, 0));
@@ -301,7 +312,7 @@ fn index_refusals() {
         ("BKD", 25)
     );
     assert_eq!(
-        err(BackdropIndex::parse(&with(ok.clone(), 25, &[9]))),
+        err(BackdropIndex::parse(&with(ok.clone(), 25, &[0x10]))),
         ("BKD", 25)
     );
     // 3. chunk size, dimensions, chunk counts.
@@ -425,6 +436,7 @@ fn chunk_fixture(compression: u8) -> (BackdropIndex, Vec<u8>) {
         Planes {
             depth: true,
             fade: true,
+            under: false,
         },
         [70, 3],
         64,
@@ -603,4 +615,282 @@ fn fixture_builders_parse_and_match_the_writer() {
     assert_eq!(chunk.colour[0], 64);
     assert!(chunk.fade_at(1, 0) && !chunk.fade_at(0, 0));
     assert_eq!(chunk.to_bytes(&idx, 2, 1, 0), right.3);
+}
+
+// ---- The under-floor colour plane (SPEC-022 section 3.17.10) ----
+
+/// The four plane sets that carry the under-floor plane, bytes 0x09 0x0B 0x0D
+/// 0x0F.
+fn under_combos() -> [Planes; 4] {
+    COMBOS.map(|p| Planes { under: true, ..p })
+}
+
+/// The 2 by 1, S = 64 index of the spec's chunk vector, with `planes`.
+fn tiny_index(compression: u8, planes: Planes) -> BackdropIndex {
+    let mut e = elevation(0, planes, [2, 1], 64, Suppression::None);
+    e.present = vec![true];
+    index(compression, vec![e])
+}
+
+/// The spec's "Chunk bytes" vector: 25 bytes.
+const UNDER_CHUNK: &str = "56 42 4B 43 00 01 00 0F 00 00 00 00 00 00 00 09 \
+    07 07 00 00 50 1D 40 00 05";
+
+#[test]
+fn plane_bytes_and_bits() {
+    let bytes: Vec<u8> = COMBOS.iter().map(|p| p.bits()).collect();
+    assert_eq!(bytes, [0x01, 0x03, 0x05, 0x07]);
+    let bytes: Vec<u8> = under_combos().iter().map(|p| p.bits()).collect();
+    assert_eq!(bytes, [0x09, 0x0B, 0x0D, 0x0F]);
+}
+
+#[test]
+fn index_round_trip_with_the_under_floor_plane() {
+    for compression in [COMPRESSION_STORED, COMPRESSION_ZLIB] {
+        for (planes, want) in under_combos().into_iter().zip([0x09u8, 0x0B, 0x0D, 0x0F]) {
+            let list = [0u8, 2]
+                .iter()
+                .map(|&e| elevation(e, planes, [130, 70], 64, Suppression::Walls))
+                .collect();
+            let idx = index(compression, list);
+            let bytes = idx.to_bytes();
+            // The plane byte sits at +1 of each 32-byte record.
+            assert_eq!(bytes[INDEX_HEADER_LEN + 1], want);
+            assert_eq!(bytes[INDEX_HEADER_LEN + ELEVATION_RECORD_LEN + 1], want);
+            let parsed = BackdropIndex::parse(&bytes).unwrap();
+            assert_eq!(parsed, idx);
+            assert!(parsed.elevations.iter().all(|e| e.planes.under));
+            assert_eq!(parsed.to_bytes(), bytes);
+        }
+    }
+}
+
+#[test]
+fn chunk_round_trip_with_the_under_floor_plane() {
+    // 75 by 70 at S = 64: widths 64 and 11 (not a multiple of 8), heights 64
+    // and 6, so every edge chunk is smaller than S.
+    for compression in [COMPRESSION_STORED, COMPRESSION_ZLIB] {
+        for (planes, base) in under_combos().into_iter().zip(COMBOS) {
+            let mut with_under = elevation(1, planes, [75, 70], 64, Suppression::None);
+            with_under.present = vec![true; 4];
+            let idx = index(compression, vec![with_under]);
+            let mut plain = elevation(1, base, [75, 70], 64, Suppression::None);
+            plain.present = vec![true; 4];
+            let plain_idx = index(compression, vec![plain]);
+            for row in 0..2 {
+                for column in 0..2 {
+                    let e = &idx.elevations[0];
+                    let chunk = chunk_for(&idx, e, column, row);
+                    let (w, h) = (usize::from(chunk.size[0]), usize::from(chunk.size[1]));
+                    assert_eq!(chunk.under.as_ref().map(Vec::len), Some(w * h));
+                    let bytes = chunk.to_bytes(&idx, 1, column, row);
+                    // Payload length per section 3.17.10.
+                    let expected = w * h
+                        + if planes.depth { 2 * w * h } else { 0 }
+                        + if planes.fade { h * w.div_ceil(8) } else { 0 }
+                        + w * h;
+                    assert_eq!(&bytes[0x0C..0x10], &(expected as u32).to_be_bytes());
+                    assert_eq!(bytes[7], planes.bits());
+                    if compression == COMPRESSION_STORED {
+                        assert_eq!(bytes.len(), CHUNK_HEADER_LEN + expected);
+                        // The under-floor plane is the last in the payload.
+                        let tail = &bytes[bytes.len() - w * h..];
+                        assert_eq!(Some(tail), chunk.under.as_deref());
+                    }
+                    let parsed = BackdropChunk::parse(&bytes, &idx, 1).unwrap();
+                    assert_eq!(parsed, chunk);
+                    // The other planes equal those of the same chunk without it.
+                    let reference = chunk_for(&plain_idx, &plain_idx.elevations[0], column, row);
+                    assert_eq!(parsed.colour, reference.colour);
+                    assert_eq!(parsed.depth, reference.depth);
+                    assert_eq!(parsed.fade, reference.fade);
+                    assert_eq!(parsed.to_bytes(&idx, 1, column, row), bytes);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn planes_without_the_under_floor_bit_keep_their_bytes() {
+    // Plane byte 07, the spec's 2 by 1 chunk: 16-byte header with length 7.
+    let idx = tiny_index(COMPRESSION_STORED, COMBOS[3]);
+    let by_hand = hex("56 42 4B 43 00 01 00 07 00 00 00 00 00 00 00 07 \
+         07 07 00 00 50 1D 40");
+    let chunk = BackdropChunk::parse(&by_hand, &idx, 0).unwrap();
+    assert_eq!(chunk.colour, [7, 7]);
+    assert_eq!(chunk.depth.as_deref(), Some(&[0, 0x501D][..]));
+    assert_eq!(chunk.fade.as_deref(), Some(&[0x40][..]));
+    assert_eq!(chunk.under, None);
+    assert_eq!(chunk.to_bytes(&idx, 0, 0, 0), by_hand);
+
+    // Plane byte 01 by hand.
+    let idx1 = tiny_index(COMPRESSION_STORED, COMBOS[0]);
+    let one = hex("56 42 4B 43 00 01 00 01 00 00 00 00 00 00 00 02 07 07");
+    let parsed = BackdropChunk::parse(&one, &idx1, 0).unwrap();
+    assert_eq!(parsed.under, None);
+    assert_eq!(parsed.to_bytes(&idx1, 0, 0, 0), one);
+
+    for (planes, want) in COMBOS.into_iter().zip([0x01u8, 0x03, 0x05, 0x07]) {
+        for compression in [COMPRESSION_STORED, COMPRESSION_ZLIB] {
+            let idx = tiny_index(compression, planes);
+            let bytes = idx.to_bytes();
+            assert_eq!(bytes[INDEX_HEADER_LEN + 1], want);
+            // Header, one record, one presence byte: as before the plane.
+            assert_eq!(bytes.len(), 24 + 32 + 1);
+            assert!(
+                !BackdropIndex::parse(&bytes).unwrap().elevations[0]
+                    .planes
+                    .under
+            );
+            let chunk = chunk_for(&idx, &idx.elevations[0], 0, 0);
+            assert_eq!(chunk.under, None);
+            let cb = chunk.to_bytes(&idx, 0, 0, 0);
+            assert_eq!(cb[7], want);
+            let w = 2usize;
+            let len = w + if planes.depth { 2 * w } else { 0 } + usize::from(planes.fade);
+            assert_eq!(&cb[0x0C..0x10], &(len as u32).to_be_bytes());
+            assert_eq!(BackdropChunk::parse(&cb, &idx, 0).unwrap().under, None);
+        }
+    }
+}
+
+#[test]
+fn spec_chunk_bytes_vector_with_all_four_planes() {
+    let bytes = hex(UNDER_CHUNK);
+    assert_eq!(bytes.len(), 25);
+    let idx = tiny_index(COMPRESSION_STORED, under_combos()[3]);
+    assert_eq!(idx.elevations[0].planes.bits(), 0x0F);
+    let chunk = BackdropChunk::parse(&bytes, &idx, 0).unwrap();
+    assert_eq!(chunk.origin, [0, 0]);
+    assert_eq!(chunk.size, [2, 1]);
+    assert_eq!(chunk.colour, [7, 7]);
+    assert_eq!(chunk.depth.as_deref(), Some(&[0, 20509][..]));
+    assert_eq!(chunk.fade.as_deref(), Some(&[0x40][..]));
+    assert_eq!(chunk.under.as_deref(), Some(&[0, 5][..]));
+    assert!(!chunk.fade_at(0, 0) && chunk.fade_at(1, 0));
+    assert_eq!(chunk.to_bytes(&idx, 0, 0, 0), bytes);
+    // The same chunk through zlib decodes to the same planes.
+    let zidx = tiny_index(COMPRESSION_ZLIB, under_combos()[3]);
+    let zbytes = chunk.to_bytes(&zidx, 0, 0, 0);
+    assert_eq!(BackdropChunk::parse(&zbytes, &zidx, 0).unwrap(), chunk);
+}
+
+#[test]
+fn index_refuses_plane_bytes_above_the_four_planes() {
+    let ok = minimal();
+    // 0x10 and 0x18 set a bit above the planes; 0x08 has the colour bit clear.
+    for planes in [0x10u8, 0x18, 0x08, 0x1F, 0x80, 0x00] {
+        assert_eq!(
+            err(BackdropIndex::parse(&with(ok.clone(), 25, &[planes]))),
+            ("BKD", 25),
+            "plane byte {planes:#04x}"
+        );
+    }
+    for planes in [0x01u8, 0x03, 0x05, 0x07, 0x09, 0x0B, 0x0D, 0x0F] {
+        BackdropIndex::parse(&with(ok.clone(), 25, &[planes])).unwrap();
+    }
+    // The second record of a two-elevation index reports its own offset.
+    let two = index(
+        COMPRESSION_STORED,
+        vec![
+            elevation(0, under_combos()[0], [64, 64], 64, Suppression::None),
+            elevation(1, under_combos()[0], [64, 64], 64, Suppression::None),
+        ],
+    )
+    .to_bytes();
+    assert_eq!(
+        err(BackdropIndex::parse(&with(two, 24 + 32 + 1, &[0x18]))),
+        ("BKD", 24 + 32 + 1)
+    );
+}
+
+#[test]
+fn chunk_plane_byte_must_equal_the_index() {
+    let bytes = hex(UNDER_CHUNK);
+    // An index without the plane, a chunk with it.
+    let three = tiny_index(COMPRESSION_STORED, COMBOS[3]);
+    assert_eq!(err(BackdropChunk::parse(&bytes, &three, 0)), ("BKC", 7));
+    // An index with the plane, a chunk without it.
+    let four = tiny_index(COMPRESSION_STORED, under_combos()[3]);
+    let without = with(bytes.clone(), 7, &[0x07]);
+    assert_eq!(err(BackdropChunk::parse(&without, &four, 0)), ("BKC", 7));
+    // Same plane count, different planes.
+    let other = with(bytes, 7, &[0x0D]);
+    assert_eq!(err(BackdropChunk::parse(&other, &four, 0)), ("BKC", 7));
+}
+
+#[test]
+fn four_plane_payload_one_byte_short_or_long_is_refused() {
+    let ok = hex(UNDER_CHUNK);
+    for compression in [COMPRESSION_STORED, COMPRESSION_ZLIB] {
+        let idx = tiny_index(compression, under_combos()[3]);
+        let payload = &ok[CHUNK_HEADER_LEN..];
+        let body = |data: &[u8]| -> Vec<u8> {
+            if compression == COMPRESSION_ZLIB {
+                zlib_stored(data)
+            } else {
+                data.to_vec()
+            }
+        };
+        let mut short = payload.to_vec();
+        short.pop();
+        let mut long = payload.to_vec();
+        long.push(0);
+        for (data, header_len) in [(&short, 8u8), (&long, 10u8)] {
+            // The header keeps the right length of 9.
+            let mut file = ok[..CHUNK_HEADER_LEN].to_vec();
+            file.extend_from_slice(&body(data));
+            let found = err(BackdropChunk::parse(&file, &idx, 0));
+            assert_eq!(found.0, "BKC");
+            assert!(found.1 >= CHUNK_HEADER_LEN, "{found:?}");
+            if compression == COMPRESSION_STORED {
+                // Stored: the first byte that is missing or extra.
+                assert_eq!(found.1, CHUNK_HEADER_LEN + 9.min(data.len()));
+            }
+            // The header length adjusted to the wrong size is refused at the
+            // length field.
+            let adjusted = with(file, 0x0F, &[header_len]);
+            assert_eq!(err(BackdropChunk::parse(&adjusted, &idx, 0)), ("BKC", 0x0C));
+        }
+    }
+}
+
+#[test]
+fn missing_under_floor_plane_is_written_as_zeros() {
+    let source = tiny_index(COMPRESSION_STORED, under_combos()[3]);
+    for compression in [COMPRESSION_STORED, COMPRESSION_ZLIB] {
+        let idx = tiny_index(compression, under_combos()[3]);
+        let mut chunk = BackdropChunk::parse(&hex(UNDER_CHUNK), &source, 0).unwrap();
+        chunk.under = None;
+        let bytes = chunk.to_bytes(&idx, 0, 0, 0);
+        assert_eq!(&bytes[0x0C..0x10], &9u32.to_be_bytes());
+        let parsed = BackdropChunk::parse(&bytes, &idx, 0).unwrap();
+        assert_eq!(parsed.under.as_deref(), Some(&[0, 0][..]));
+        assert_eq!(parsed.colour, chunk.colour);
+        assert_eq!(parsed.depth, chunk.depth);
+        assert_eq!(parsed.fade, chunk.fade);
+        // Explicit zeros encode identically.
+        chunk.under = Some(vec![0, 0]);
+        assert_eq!(chunk.to_bytes(&idx, 0, 0, 0), bytes);
+        // A short plane is padded, a long one cut.
+        chunk.under = Some(vec![9]);
+        let padded = BackdropChunk::parse(&chunk.to_bytes(&idx, 0, 0, 0), &idx, 0).unwrap();
+        assert_eq!(padded.under.as_deref(), Some(&[9, 0][..]));
+        chunk.under = Some(vec![9, 8, 7]);
+        let cut = BackdropChunk::parse(&chunk.to_bytes(&idx, 0, 0, 0), &idx, 0).unwrap();
+        assert_eq!(cut.under.as_deref(), Some(&[9, 8][..]));
+    }
+}
+
+#[test]
+fn an_under_floor_plane_the_index_lacks_is_not_written() {
+    let idx = tiny_index(COMPRESSION_STORED, COMBOS[3]);
+    let source = tiny_index(COMPRESSION_STORED, under_combos()[3]);
+    let mut chunk = BackdropChunk::parse(&hex(UNDER_CHUNK), &source, 0).unwrap();
+    assert!(chunk.under.is_some());
+    let bytes = chunk.to_bytes(&idx, 0, 0, 0);
+    assert_eq!(bytes[7], 0x07);
+    chunk.under = None;
+    assert_eq!(chunk.to_bytes(&idx, 0, 0, 0), bytes);
 }
