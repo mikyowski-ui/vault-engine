@@ -767,8 +767,8 @@ impl MapPreview {
         self.world_map_image::<Fallout2>()
     }
 
-    /// The town-map marker whose triangle is under `point` (the opaque
-    /// pixels of `hotspot1.frm`, or its whole 25-by-13 box without art).
+    /// The town-map marker whose triangle is under `point`: the filled
+    /// triangle's shape ([`MapPreview::triangle_at`]).
     fn marker2_at(&self, town: &Town2Screen, point: [i32; 2]) -> Option<usize> {
         self.triangle_at(
             town.markers

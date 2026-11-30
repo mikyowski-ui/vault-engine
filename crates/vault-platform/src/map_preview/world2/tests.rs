@@ -425,3 +425,8 @@ fn characterization_fallout2_travel_and_entry() {
     rows.row("entered", &preview);
     rows.check();
 }
+
+#[path = "marker_tests.rs"]
+mod markers;
+#[path = "mod_city_tests.rs"]
+mod mod_city;

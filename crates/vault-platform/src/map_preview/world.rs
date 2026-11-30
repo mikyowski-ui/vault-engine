@@ -618,9 +618,8 @@ impl MapPreview {
         self.world_map_image::<Fallout1>()
     }
 
-    /// The town-map marker whose triangle pixels are under `point`: only
-    /// the opaque pixels of `hotspot1.frm` count (the whole 25-by-13 image
-    /// when the art is missing).
+    /// The town-map marker whose triangle is under `point`: the filled
+    /// triangle's shape ([`MapPreview::triangle_at`]).
     fn marker_at(&self, town: &TownScreen, point: [i32; 2]) -> Option<usize> {
         self.triangle_at(
             town.buttons

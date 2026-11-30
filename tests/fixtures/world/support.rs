@@ -174,3 +174,34 @@ pub fn write_corpus(root: &std::path::Path) {
         }
     }
 }
+/// A one-frame FRM like [`frm`] whose pixel (x, y) is `color(x, y)`.
+pub fn frm_with(width: u16, height: u16, color: impl Fn(usize, usize) -> u8) -> Vec<u8> {
+    let mut bytes = frm(width, height, 0);
+    let pixels = bytes.len() - usize::from(width) * usize::from(height);
+    for y in 0..usize::from(height) {
+        for x in 0..usize::from(width) {
+            bytes[pixels + y * usize::from(width) + x] = color(x, y);
+        }
+    }
+    bytes
+}
+/// Whether local pixel (x, y) of a 25-by-13 town-map marker lies in the
+/// synthetic filled triangle: pointing down, row y covering x = y to 24 - y
+/// (the top row whole, the apex at (12, 12)).
+pub fn marker_filled(x: usize, y: usize) -> bool {
+    y < 13 && x >= y && x + y <= 24
+}
+/// Whether local pixel (x, y) lies on the synthetic hollow triangle: the
+/// filled triangle's outline (its top row and its two slanted edges).
+pub fn marker_outline(x: usize, y: usize) -> bool {
+    marker_filled(x, y) && (y == 0 || x == y || x + y == 24)
+}
+/// The two synthetic 25-by-13 town-map marker arts: `hotspot1.frm`, the
+/// hollow triangle's outline in `hollow` (transparent inside and in the
+/// corners), and `hotspot2.frm`, the same triangle filled in `filled`.
+pub fn marker_triangles(hollow: u8, filled: u8) -> (Vec<u8>, Vec<u8>) {
+    (
+        frm_with(25, 13, |x, y| if marker_outline(x, y) { hollow } else { 0 }),
+        frm_with(25, 13, |x, y| if marker_filled(x, y) { filled } else { 0 }),
+    )
+}

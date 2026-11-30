@@ -262,28 +262,36 @@ impl MapPreview {
             self.draw_label(painter, image, text, origin, width.min(w), clip);
         }
     }
-    /// The town-map marker whose triangle pixels are under `point`, of the
-    /// triangles at `origins`: only the opaque pixels of `hotspot1.frm`
-    /// count (the whole 25-by-13 image when the art is missing).
+    /// The town-map marker under `point`, of the triangles at `origins`.
+    /// SPEC-014 §3.40 "Hit area": a pixel counts where `hotspot1.frm` or
+    /// `hotspot2.frm` is not transparent, which is the filled triangle's
+    /// shape, so the hollow triangle's inside reacts too. An art that is
+    /// missing adds no pixel; with both missing the whole 25-by-13 image
+    /// counts.
     pub(in crate::map_preview) fn triangle_at(
         &self,
         origins: impl IntoIterator<Item = [i32; 2]>,
         point: [i32; 2],
     ) -> Option<usize> {
-        let art = self.painter().art(TRIANGLE_ART);
-        let frame = art.as_ref().and_then(|art| art.frame(0, 0));
+        let painter = self.painter();
+        let arts = [TRIANGLE_ART, PRESSED_TRIANGLE_ART].map(|name| painter.art(name));
+        let frames: Vec<_> = arts
+            .iter()
+            .filter_map(|art| art.as_ref()?.frame(0, 0))
+            .collect();
         origins.into_iter().position(|[x, y]| {
             let local = [point[0] - x, point[1] - y];
             let [w, h] = screen::MARKER_SIZE;
             if !(0..w).contains(&local[0]) || !(0..h).contains(&local[1]) {
                 return false;
             }
-            frame.is_none_or(|frame| {
-                let width = i32::from(frame.width);
-                local[0] < width
-                    && local[1] < i32::from(frame.height)
-                    && frame.pixels()[(local[1] * width + local[0]) as usize] != 0
-            })
+            frames.is_empty()
+                || frames.iter().any(|frame| {
+                    let width = i32::from(frame.width);
+                    local[0] < width
+                        && local[1] < i32::from(frame.height)
+                        && frame.pixels()[(local[1] * width + local[0]) as usize] != 0
+                })
         })
     }
     /// The date and time from the game clock (SPEC-005 calendar), written

@@ -694,3 +694,6 @@ fn the_campaign_fixture_loads_and_its_exits_join_up() {
         );
     }
 }
+
+#[path = "marker_tests.rs"]
+mod markers;
