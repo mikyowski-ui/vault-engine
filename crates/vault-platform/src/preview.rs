@@ -56,6 +56,10 @@ pub struct PreviewArgs {
     /// `backdrop_cache_mib`; `None`: 64). It changes no output.
     #[arg(skip)]
     pub backdrop_cache_mib: Option<u32>,
+    /// The settings' `reader_text_scale` (`None`: 1). A replay takes it
+    /// from the log's `scaling` record instead.
+    #[arg(skip)]
+    pub reader_text_scale: Option<u8>,
     /// SPEC-024b §3.1: opt-in sfall mode, under `fallout2` only. It wins over
     /// the settings file and mod manifests, and a replay needs it, as a
     /// replay reads neither.
@@ -312,6 +316,22 @@ impl AssetPreview {
         };
         if let (Some(world), Some(button)) = (world, crate::input::button_number(button)) {
             world.host.sfall_mouse(pressed, button);
+        }
+    }
+    /// The reader's text scale (`reader_text_scale`): 1 outside a world.
+    pub fn reader_text_scale(&self) -> u8 {
+        match self {
+            Self::Map(preview) => preview.reader_text_scale(),
+            Self::Game(game) => game.reader_text_scale,
+            _ => 1,
+        }
+    }
+    /// A replay's logged `reader_text_scale`.
+    pub fn set_reader_text_scale(&mut self, scale: u8) {
+        match self {
+            Self::Map(preview) => preview.set_reader_text_scale(scale),
+            Self::Game(game) => game.set_reader_text_scale(scale),
+            _ => {}
         }
     }
     /// SPEC-024a: the session's scripted mods, with manifest scripting on.
@@ -866,6 +886,7 @@ impl PreviewArgs {
             game.sfall_files = self.sfall_files();
             game.mod_export = self.mod_export.clone();
             game.renderer = renderer;
+            game.reader_text_scale = self.reader_text_scale.unwrap_or(1);
             // G-09: the preview and debug keys work in the game only with
             // the explicit flag.
             game.debug_keys = self.debug;
@@ -898,6 +919,7 @@ impl PreviewArgs {
                 debug_session: self.debug,
                 renderer,
                 sfall_files: self.sfall_files(),
+                reader_text_scale: self.reader_text_scale.unwrap_or(1),
             }
             .apply(&mut map, |map| {
                 if self.startup_movies {

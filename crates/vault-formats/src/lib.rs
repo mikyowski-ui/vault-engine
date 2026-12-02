@@ -27,6 +27,7 @@ pub mod mve;
 pub mod palette;
 pub mod pro;
 pub mod pro_catalog;
+pub mod reader;
 pub mod rix;
 pub mod savegame;
 pub mod screenshot;
@@ -145,6 +146,8 @@ mod lip_tests;
 mod movie_tests;
 #[cfg(test)]
 mod presentation_tests;
+#[cfg(test)]
+mod reader_tests;
 #[cfg(test)]
 mod save_tests;
 #[cfg(test)]

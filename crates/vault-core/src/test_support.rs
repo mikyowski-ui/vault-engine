@@ -72,6 +72,8 @@ pub(crate) struct TestAssets {
     pub profile: crate::GameProfile,
     /// `set_proto_data`'s replacements, over `prototypes`.
     pub replaced: Arc<std::sync::Mutex<BTreeMap<u32, Arc<Prototype>>>>,
+    /// SPEC-024a Revision 7: registered readers by id.
+    pub readers: BTreeMap<String, crate::ui::reader::RegisteredReader>,
 }
 impl TestAssets {
     /// Every art exists but the `missing` animations.
@@ -97,6 +99,12 @@ impl TestAssets {
     }
 }
 impl WorldAssets for TestAssets {
+    fn reader(&self, id: &str) -> Option<crate::ui::reader::RegisteredReader> {
+        self.readers.get(id).cloned()
+    }
+    fn reader_ids(&self) -> Vec<String> {
+        self.readers.keys().cloned().collect()
+    }
     fn game_profile(&self) -> crate::GameProfile {
         self.profile
     }

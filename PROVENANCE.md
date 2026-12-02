@@ -223,6 +223,16 @@ Two stock decoders were run on those fixtures as black boxes, for their output o
 | SPEC-010 | 2 | Ogg Vorbis audio in mod layers (section 6): the decoder, the mixer conversion, loop comments, and the platform's lookup, streaming, loop, lip-sync and failure rules (section 6.13) | D-1 to D-29 of section 6 |
 | SPEC-024a | 6, one paragraph added to section 2.4 | A talking head from a registered `[[art]]` row of category `heads`, and a pointer to SPEC-010 section 6.13 for layer audio | SPEC-010 D-29 |
 
+Engine Wave 2B-2b, of 2026-12-02, was built the same way, from the owner's brief
+`docs/terminal-and-note-modal.md`, taking the recommended answer to each of its open
+questions, the word numbers `0x8320..=0x8322` among them. Its tests use synthetic
+layers, programs, message files and fonts only.
+
+| Spec | Revision | What it records | Decisions |
+| --- | --- | --- | --- |
+| SPEC-024a | 7 | `[[readers]]` rows, document and terminal definition files (section 2.6), the words `mod_reader_open`, `mod_reader_last` and `mod_reader_exists`, the refused ranges `0x830B..=0x831F` and `0x8323..=0x83FF`, and the vectors of section 9.7 | D-51 to D-69 |
+| SPEC-020 | 7 | The reader under the single UI state (section 2.10), with its drawing and input routing (section 2.10.6) | D-50 to D-58 |
+
 **Which text is canonical (owner instruction, 2026-12-01).** Since the Team A/B split
 ended on 2026-11-01, the specs in `specs/approved/` of this repository are the canonical
 ones. A research-vault revision no longer supersedes them by arriving: it replaces a

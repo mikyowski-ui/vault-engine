@@ -120,9 +120,29 @@ pub fn opcode_in(words: &crate::WordSet, word: u16) -> Option<&'static OpcodeSpe
     }
     opcode(word)
 }
-/// SPEC-024a §7.1: the defined words of the reserved `0x8300..=0x83FF`
-/// (Revision 5 adds `0x830A`, `mod_art_fid`).
-pub const MOD_WORDS: std::ops::RangeInclusive<u16> = 0x8300..=0x830a;
+/// SPEC-024a §7.1: the defined words of the reserved `0x8300..=0x83FF`:
+/// `0x8300..=0x830A` (Revision 5 adds `0x830A`, `mod_art_fid`) and, since
+/// Revision 7, the reader words [`READER_WORDS`]. Every other word of the
+/// range is refused at load in every session.
+pub const MOD_WORDS: ModWords = ModWords;
+/// SPEC-024a Revision 7: `mod_reader_open`, `mod_reader_last` and
+/// `mod_reader_exists`.
+pub const READER_WORDS: std::ops::RangeInclusive<u16> = 0x8320..=0x8322;
+/// The set of [`MOD_WORDS`]: two runs of the reserved range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModWords;
+impl ModWords {
+    /// The runs, ascending.
+    pub const RUNS: [std::ops::RangeInclusive<u16>; 2] = [0x8300..=0x830a, READER_WORDS];
+    /// Whether `word` is a defined mod word.
+    pub fn contains(&self, word: &u16) -> bool {
+        Self::RUNS.iter().any(|run| run.contains(word))
+    }
+    /// Every defined mod word, ascending.
+    pub fn iter(&self) -> impl Iterator<Item = u16> {
+        Self::RUNS.into_iter().flatten()
+    }
+}
 /// What `mod_api_version` gives, and the most a manifest's `api` can ask.
 pub const MOD_API_VERSION: i32 = 1;
 /// The versioned "enhanced" opcode range. These words are not part of

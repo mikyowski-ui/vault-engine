@@ -81,6 +81,17 @@
 //! procedure = "ap_cost"
 //! ```
 //!
+//! A `[[readers]]` row registers a document or terminal reader (owner brief
+//! `docs/terminal-and-note-modal.md`, SPEC-024a Revision 7). It makes the
+//! layer scripted, so the reader words load ([`crate::reader`] parses the
+//! file it names):
+//!
+//! ```toml
+//! [[readers]]
+//! id = "cell_console"                      # [a-z0-9_-], unique across layers
+//! file = "data/readers/cell_console.toml"  # a file of this layer
+//! ```
+//!
 //! The file is the same TOML subset as `load_order.toml`: strings, `true`
 //! and `false`, numbers, `#` comments, the `[enhanced]` table and the
 //! array tables. Unknown keys and tables are errors (a misspelt setting
@@ -175,6 +186,7 @@ enum Section {
     Art,
     Proto,
     TileRemap,
+    Reader,
 }
 
 /// One `[settings]` value (SPEC-024a §7.4). Its type never changes.
@@ -331,6 +343,17 @@ pub struct TileRemapRegistration {
     pub file: String,
 }
 
+/// A `[[readers]]` entry: reader `id` is defined by the file `file`
+/// (SPEC-024a Revision 7).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReaderRegistration {
+    /// `[a-z0-9_-]`, 1 to 32 bytes ([`crate::reader::is_reader_id`]),
+    /// unique across enabled layers.
+    pub id: String,
+    /// A normalized layer-relative VFS path.
+    pub file: String,
+}
+
 /// A parsed `vault-mod.toml`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ModManifest {
@@ -360,6 +383,8 @@ pub struct ModManifest {
     pub protos: Vec<ProtoRegistration>,
     /// `[[tile_remap]]` rows, in manifest order.
     pub tile_remaps: Vec<TileRemapRegistration>,
+    /// `[[readers]]` rows, in manifest order.
+    pub readers: Vec<ReaderRegistration>,
 }
 
 /// The `[enhanced]` table: launch settings, each validated against its
@@ -460,6 +485,8 @@ impl ModManifest {
         // Where each `[[art]]`, `[[protos]]` and `[[tile_remap]]` entry
         // began, for the checks that span rows.
         let mut row_lines: [Vec<usize>; 3] = Default::default();
+        // Where each `[[readers]]` entry began.
+        let mut reader_lines: Vec<usize> = Vec::new();
         for (index, raw) in text.lines().enumerate() {
             let line = index + 1;
             let error = |message: String| ManifestError { line, message };
@@ -523,11 +550,16 @@ impl ModManifest {
                             row_lines[2].push(line);
                             Section::TileRemap
                         }
+                        "readers" => {
+                            manifest.readers.push(ReaderRegistration::default());
+                            reader_lines.push(line);
+                            Section::Reader
+                        }
                         _ => {
                             return Err(error(format!(
                                 "unknown table `[[{name}]]` (`[[scripts]]`, `[[maps]]`, \
                                  `[[patches]]`, `[[global_scripts]]`, `[[hooks]]`, `[[art]]`, \
-                                 `[[protos]]` or `[[tile_remap]]`)"
+                                 `[[protos]]`, `[[tile_remap]]` or `[[readers]]`)"
                             )));
                         }
                     };
@@ -866,6 +898,29 @@ impl ModManifest {
                         }
                     }
                 }
+                Section::Reader => {
+                    let reader = manifest.readers.last_mut().expect("the entry exists");
+                    match key {
+                        "id" => {
+                            let id = string(value)?;
+                            if !crate::reader::is_reader_id(&id) {
+                                return Err(error(format!(
+                                    "`[[readers]]` `id` is up to 32 of a-z, 0-9, `_` and `-`, \
+                                     not \"{id}\""
+                                )));
+                            }
+                            reader.id = id;
+                        }
+                        "file" => {
+                            let file = string(value)?;
+                            let path = VfsPath::new(&file).map_err(|reason| {
+                                error(format!("`file` is a layer-relative path: {reason}"))
+                            })?;
+                            reader.file = path.as_str().to_owned();
+                        }
+                        _ => return Err(error(format!("unknown key `{key}` in `[[readers]]`"))),
+                    }
+                }
                 Section::Top => match key {
                     "name" => {
                         let name = string(value)?;
@@ -915,6 +970,7 @@ impl ModManifest {
         }
         manifest.check_scripting()?;
         manifest.check_rows(&row_lines)?;
+        manifest.check_readers(&reader_lines)?;
         Ok(manifest)
     }
     /// `docs/extended-art-namespaces.md` §4 items 2, 4 and 5 within one
@@ -978,9 +1034,25 @@ impl ModManifest {
         }
         Ok(())
     }
-    /// Whether this manifest makes its layer scripted (SPEC-024a §2.1).
+    /// Revision 7: two `[[readers]]` rows of one manifest with one `id`.
+    fn check_readers(&self, lines: &[usize]) -> Result<(), ManifestError> {
+        for (row, reader) in self.readers.iter().enumerate() {
+            if self.readers[..row]
+                .iter()
+                .any(|other| other.id == reader.id)
+            {
+                return Err(ManifestError {
+                    line: lines[row],
+                    message: format!("two `[[readers]]` have id \"{}\"", reader.id),
+                });
+            }
+        }
+        Ok(())
+    }
+    /// Whether this manifest makes its layer scripted (SPEC-024a §2.1): a
+    /// `[[hooks]]`, `[[global_scripts]]` or (Revision 7) `[[readers]]` row.
     pub fn scripted(&self) -> bool {
-        !self.hooks.is_empty() || !self.global_scripts.is_empty()
+        !self.hooks.is_empty() || !self.global_scripts.is_empty() || !self.readers.is_empty()
     }
     /// SPEC-024a §2.2's rules that span rows.
     fn check_scripting(&self) -> Result<(), ManifestError> {
@@ -989,8 +1061,8 @@ impl ModManifest {
             for (key, present) in [("id", self.id.is_some()), ("api", self.api.is_some())] {
                 if !present {
                     return bad(format!(
-                        "`{key}` is needed with `[settings]`, `[[hooks]]` or \
-                         `[[global_scripts]]`"
+                        "`{key}` is needed with `[settings]`, `[[hooks]]`, \
+                         `[[global_scripts]]` or `[[readers]]`"
                     ));
                 }
             }
@@ -1028,6 +1100,7 @@ impl ModManifest {
             Section::Art => ("art", &["category", "file", "index"]),
             Section::Proto => ("protos", &["category", "file", "index"]),
             Section::TileRemap => ("tile_remap", &["map", "file"]),
+            Section::Reader => ("readers", &["id", "file"]),
             Section::Top | Section::Enhanced | Section::Scripting | Section::Settings => {
                 return Ok(());
             }
@@ -1175,6 +1248,11 @@ impl ModManifest {
             text += &quote("file", &hook.file)?;
             text += &quote("procedure", &hook.procedure)?;
         }
+        for reader in &self.readers {
+            text += "\n[[readers]]\n";
+            text += &quote("id", &reader.id)?;
+            text += &quote("file", &reader.file)?;
+        }
         // What is written must read back.
         Self::parse(&text).map_err(|error| bad(error.message))?;
         Ok(text)
@@ -1238,6 +1316,7 @@ impl ModManifest {
             || !self.art.is_empty()
             || !self.protos.is_empty()
             || !self.tile_remaps.is_empty()
+            || !self.readers.is_empty()
         {
             text += "\nIt registers, without replacing scripts.lst or whole tables:\n";
             for script in &self.scripts {
@@ -1271,6 +1350,9 @@ impl ModManifest {
             }
             for remap in &self.tile_remaps {
                 text += &format!("  tile remap of maps/{}: {}\n", remap.map, remap.file);
+            }
+            for reader in &self.readers {
+                text += &format!("  reader {}: {}\n", reader.id, reader.file);
             }
             if !self.art.is_empty() || !self.protos.is_empty() {
                 text += "  (art and prototype rows add to the art and proto lists without \
@@ -1318,6 +1400,8 @@ pub struct ModRegistry {
     pub protos: BTreeMap<(u8, u32), ProtoRegistration>,
     /// `[[tile_remap]]` rows by map file name (lowercase).
     pub tile_remaps: BTreeMap<String, TileRemapRegistration>,
+    /// Revision 7: `[[readers]]` rows by id.
+    pub readers: BTreeMap<String, ReaderRegistration>,
 }
 
 impl ModRegistry {
@@ -1332,6 +1416,7 @@ impl ModRegistry {
         let mut art_owner: BTreeMap<(u8, u32), &str> = BTreeMap::new();
         let mut proto_owner: BTreeMap<(u8, u32), &str> = BTreeMap::new();
         let mut remap_owner: BTreeMap<String, &str> = BTreeMap::new();
+        let mut reader_owner: BTreeMap<&str, &str> = BTreeMap::new();
         for manifest in mods {
             let name = manifest.name.as_str();
             for script in &manifest.scripts {
@@ -1397,6 +1482,15 @@ impl ModRegistry {
                 }
                 registry.tile_remaps.insert(map, remap.clone());
             }
+            for reader in &manifest.readers {
+                if let Some(other) = reader_owner.insert(reader.id.as_str(), name) {
+                    return Err(format!(
+                        "reader \"{}\" is registered by both \"{other}\" and \"{name}\"",
+                        reader.id
+                    ));
+                }
+                registry.readers.insert(reader.id.clone(), reader.clone());
+            }
         }
         Ok(registry)
     }
@@ -1450,6 +1544,11 @@ impl ModRegistry {
             && self.art.is_empty()
             && self.protos.is_empty()
             && self.tile_remaps.is_empty()
+            && self.readers.is_empty()
+    }
+    /// Revision 7: the `[[readers]]` row of `id`, compared as exact bytes.
+    pub fn reader(&self, id: &str) -> Option<&ReaderRegistration> {
+        self.readers.get(id)
     }
     /// The registered map a `load_map` name names: the name uppercased with
     /// its first `.SAV` replaced by `.MAP` (SPEC-008 §3.10's normalization),

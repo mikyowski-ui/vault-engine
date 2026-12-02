@@ -211,6 +211,9 @@ pub struct WorldHost<A: WorldAssets = Box<dyn WorldAssets>> {
     pub(crate) models: crate::sfall_startup::PlayerModels,
     /// §3.7 the first world-map view, until it is taken.
     pub(crate) first_view: Option<[i32; 2]>,
+    /// SPEC-024a Revision 7: the open reader and the reader words' state.
+    /// UI state: never saved, outside every hash.
+    pub(crate) reader: crate::host_reader::ReaderHost,
 }
 impl<T: WorldAssets + ?Sized> WorldAssets for Box<T> {
     fn prototype(&self, pid: u32) -> Result<std::sync::Arc<vault_formats::Prototype>, WorldError> {
@@ -359,6 +362,12 @@ impl<T: WorldAssets + ?Sized> WorldAssets for Box<T> {
     fn dialogue_catalog(&self, list: i32) -> Option<vault_formats::MsgCatalog> {
         (**self).dialogue_catalog(list)
     }
+    fn reader(&self, id: &str) -> Option<crate::ui::reader::RegisteredReader> {
+        (**self).reader(id)
+    }
+    fn reader_ids(&self) -> Vec<String> {
+        (**self).reader_ids()
+    }
 }
 impl<A: WorldAssets> WorldHost<A> {
     /// Append to the world's event log, which stays bounded.
@@ -422,6 +431,7 @@ impl<A: WorldAssets> WorldHost<A> {
             startup: None,
             models: Default::default(),
             first_view: None,
+            reader: Default::default(),
         }
     }
     /// SPEC-008 §3.10 a music request: the track is recorded as the last
@@ -687,6 +697,8 @@ impl<A: WorldAssets> WorldHost<A> {
         // SPEC-005 §2.2 / SPEC-006 §3.5 step 2: every program is freed and
         // the whole exported-variable registry is cleared, all owners.
         self.registry.clear();
+        // A reader a map program holds goes with the program.
+        self.drop_reader();
         self.programs.clear();
         self.end_debug_stepping();
         self.program_scripts.clear();

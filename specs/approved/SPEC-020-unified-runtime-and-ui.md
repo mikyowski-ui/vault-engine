@@ -1,6 +1,6 @@
 # SPEC-020: Unified Session Runtime and Core UI Authority
 
-**Status:** approved by the owner, 2026-10-27. Revision 1, 2026-10-27, by the coordinator at the owner's request: module paths replace file paths, two module references in the draft are corrected, and tags and a Decisions section are added. Revision 2 (Team A, 2026-11-01), on the owner's brief of the same day, adds rule 5 of section 2.1 and the gallery note in section 3. Revision 3 (Team A, 2026-11-01), on the owner's brief of the same day, adds Phase L1: sections 2.4 to 2.6. Revision 4 (Team A, 2026-11-01) adds the preset toggle, Setup and the `Hotkey hints` launcher row. Revision 5 (2026-11-01), by the implementing side as an owner instruction, on the owner's brief for Phase B, adds sections 2.7 and 2.8 and records Wave 1 to Wave 3's profiles, launcher and storage rules. See "Provenance of Revision 5". Revision 6 (2026-11-24), by the implementing side as an owner decision, on the owner's brief `docs/camera-follow-toggle.md`, adds the `Home: Center view` hint to section 2.6 and section 2.9, the camera follow controls. See "Provenance of Revision 6".
+**Status:** approved by the owner, 2026-10-27. Revision 1, 2026-10-27, by the coordinator at the owner's request: module paths replace file paths, two module references in the draft are corrected, and tags and a Decisions section are added. Revision 2 (Team A, 2026-11-01), on the owner's brief of the same day, adds rule 5 of section 2.1 and the gallery note in section 3. Revision 3 (Team A, 2026-11-01), on the owner's brief of the same day, adds Phase L1: sections 2.4 to 2.6. Revision 4 (Team A, 2026-11-01) adds the preset toggle, Setup and the `Hotkey hints` launcher row. Revision 5 (2026-11-01), by the implementing side as an owner instruction, on the owner's brief for Phase B, adds sections 2.7 and 2.8 and records Wave 1 to Wave 3's profiles, launcher and storage rules. See "Provenance of Revision 5". Revision 6 (2026-11-24), by the implementing side as an owner decision, on the owner's brief `docs/camera-follow-toggle.md`, adds the `Home: Center view` hint to section 2.6 and section 2.9, the camera follow controls. See "Provenance of Revision 6". Revision 7 (2026-12-01), by the implementing side as an owner decision, on the owner's brief `docs/terminal-and-note-modal.md`, adds the document and terminal reader to section 2.1's authority (rule 6) and section 2.10. See "Provenance of Revision 7".
 
 **Provenance:** drafted by the project owner on 2026-10-27 as the contract for Wave 1. Revised the same day by the coordinator. Source categories:
 
@@ -14,6 +14,8 @@ No decompilation, disassembly or re-implementation source was consulted, and no 
 
 **Provenance of Revision 6.** An owner decision of 2026-11-24, on the owner's brief `docs/camera-follow-toggle.md` (a camera follow setting), with the owner's answers to that brief's open questions 1, 2, 6 and 7 and the owner's scope for this revision. There is no Team A/B split. The implementing side wrote it, after reading the engine's code. Its sources are that brief, this spec, SPEC-014 and the engine's own code. No decompilation, disassembly or re-implementation source was used, and no game asset was read. The brief's `camera` replay record, its F9 place-camera action and its `--replay-frames` and `--replay-frame-every` options are deferred by the owner and are not part of this revision. Its changes are decisions D-44 to D-49.
 
+**Provenance of Revision 7.** An owner decision of 2026-12-01, on the owner's brief `docs/terminal-and-note-modal.md` (a data-driven document and terminal reader), with every recommended answer of its section 8 taken. There is no Team A/B split. The implementing side wrote it, after building the reader in the engine. Its sources are that brief, this spec, SPEC-024a Revision 7 (which holds the reader's data, words and rules) and the engine's own code. No decompilation, disassembly or re-implementation source was used, and no game asset was read. Its changes are decisions D-50 to D-55. Section 2.10.6, the platform's drawing and input routing, is left for the platform's implementer to fill.
+
 ## 1. Goal & Scope
 
 Consolidate the split execution paths in `vault_platform::game`, `vault_platform::preview` and `vault_platform::map_preview`. Eliminate the duplicated modal state and hit-test logic between `vault_core::ui` and `vault_platform::map_preview`. All changes are clean-room architectural refactors governed by `PROVENANCE.md` and `AGENTS.md`.
@@ -26,7 +28,7 @@ Consolidate the split execution paths in `vault_platform::game`, `vault_platform
 - `[May-improve]`: a place where the paths disagree today. The refactor may settle it on the `vault-core` side, but only as section 3.4 allows.
 - `[Safe rule]`: how the unified code handles a state or input that one path does not expect. It refuses or clamps; it never panics or reads out of bounds.
 
-**Phase L1 (Revision 3).** Sections 2.4 to 2.6 add three pre-multiplayer conveniences: a boot selector, a warm switch between editions, and hotkey toasts. They add new behavior, so in those three sections the tags compare an implementation with **this text**, not with the engine before the refactor. A `[Must-match]` there must be reproduced exactly. SPEC-014's main menu does not change: each of the three happens outside it. `[Must-match]` Sections 2.7 and 2.8 (Revision 5) and section 2.9 (Revision 6) are tagged in the same way.
+**Phase L1 (Revision 3).** Sections 2.4 to 2.6 add three pre-multiplayer conveniences: a boot selector, a warm switch between editions, and hotkey toasts. They add new behavior, so in those three sections the tags compare an implementation with **this text**, not with the engine before the refactor. A `[Must-match]` there must be reproduced exactly. SPEC-014's main menu does not change: each of the three happens outside it. `[Must-match]` Sections 2.7 and 2.8 (Revision 5), section 2.9 (Revision 6) and section 2.10 (Revision 7) are tagged in the same way.
 
 ## 2. Architectural Invariants
 
@@ -37,6 +39,7 @@ Consolidate the split execution paths in `vault_platform::game`, `vault_platform
 3. Platform adapters in `vault-platform` keep no shadow copies of inventory lists, barter tables, Pip-Boy tabs, or character-sheet edits. They read that state from `vault_core::ui`, and send input to it. `[Must-match]`
 4. An adapter that receives an input the current modal state does not accept passes it to `vault_core::ui` unchanged, and acts only on the returned result. It never guesses the outcome locally. `[Safe rule]`
 5. The loot window's rectangles, under both editions, are hit-tested in `vault_core::ui::inventory`, from SPEC-019 section 3.7 and SPEC-013 section 3.16. An adapter draws from them and keeps no copy. `[Must-match]`
+6. **The reader (Revision 7).** `vault_core::ui::reader` is under the same authority: it owns the document and terminal reader's state, phases, text grid, input rules and results (section 2.10). The open reader lives in the host (`WorldHost::open_reader`), as SPEC-024b's message box does. An adapter draws the reader's grid, maps a pointer press to a grid cell, and sends every key and press to `WorldHost::reader_input`; it keeps no copy of the reader's state and never decides a result. `[Must-match]`
 
 ### 2.2 Unified world and viewport stepping
 
@@ -226,6 +229,59 @@ A value from the file between two stops moves from the nearest one. Both rows wr
 
 **Determinism.** None of these changes `state_hash`, `combat_hash`, the checkpoint stream or the RNG. A log whose `enhanced` records name no `camera_follow` replays as before. The gallery films with the legacy `smooth`, so its images keep their bytes. `[Must-match]`
 
+### 2.10 Document and terminal reader (Revision 7)
+
+SPEC-024a section 2.6 defines the reader's data, its words, its layout and its results; this section says where its state lives and how a shell drives it. In this section `[Must-match]` compares an implementation with this text and SPEC-024a's vectors.
+
+#### 2.10.1 State
+
+`vault_core::ui::reader::ReaderState` is the open reader. `[Must-match]`
+
+| Field | Meaning |
+| --- | --- |
+| `id` | The registered reader id |
+| `kind` | `ReaderKind::Document` or `ReaderKind::Terminal` |
+| `style` | `ReaderStyle::Paper` or `ReaderStyle::Terminal`: how the shell draws the grid, never how text is laid out |
+| `grid` | `TextGrid`: 64 columns by 24 rows of bytes, always the current screen |
+| `page`, `pages` | The page shown, from 0, and the page count of a document or a terminal entry's page |
+| `menu` | The terminal menu shown: `""` the top menu, else a menu entry's id |
+| `selected` | The selected row among the shown entries, or among the lock screen's two choices |
+| `password` | The typed password, at most 16 bytes |
+| `phase` | `ReaderPhase::Locked`, `Password`, `Menu`, `Page` or `LockedOut` |
+
+`selected_row()` is the grid row a shell highlights (none on a page or with every entry hidden), `indicator_columns()` the page indicator's columns on row 23, and `copy_offered()` whether `[C]` shows. `reader::open(&ReaderData, &WorldState)` and `reader::input(&mut ReaderState, ReaderKey, &mut WorldState)` are the pure state machine; the host wraps them. `[Must-match]`
+
+#### 2.10.2 Phases
+
+A document opens on `Page`. A terminal opens on `LockedOut` when its attempts are spent, else on `Menu` when its `unlocked_gvar` is 1, else on `Locked` with a skill lock, else on `Password` with a password, else on `Menu` (SPEC-024a section 2.6.5 item 4). `Locked` goes to `Password` or `Menu` on a success, and to `LockedOut` when the attempts run out; `Password` likewise; `Menu` and `Page` go back and forth on an entry's `page` action and Enter or Esc. `[Must-match]`
+
+#### 2.10.3 Input
+
+`ReaderKey` is the input: `Up`, `Down`, `Left`, `Right`, `PageUp`, `PageDown`, `Enter`, `Escape`, `Backspace`, `Digit(1..=9)`, `Char(byte)`, and `Click { column, row, button }` with `ReaderButton::Left` or `Right`. The shell maps keys, and maps a pointer press to the grid cell under it; touch taps arrive as the pointer records they become. `WorldHost::reader_input(key)` returns `ReaderOutcome`: `Ignored` (swallowed while modal, rule 4 of section 2.1), `Changed`, `Chose`, or `Closed { result, chose }`. `[Must-match]`
+
+#### 2.10.4 Results and the program
+
+When `reader_input` returns `Closed`, the reader is gone, `mod_reader_last` has the last entry acted on, and the program that opened it has its result on its stack and goes on, as a closed message box's program does (SPEC-024b section 4.11). `ReaderOutcome::sound()` is true for each choice, and the shell then plays `ib1p1xx1` (SPEC-024a Decision D-55). `[Must-match]`
+
+#### 2.10.5 Determinism
+
+The reader is UI state: never saved, outside `state_hash`, `combat_hash`, the checkpoint stream and the RNG except for the lock's skill check, which draws from the world's generator at the choice step. Its input comes from the logged key and pointer records, so a replay gives the same screens and results with no new record kind. While it is open the world does not advance, a combat turn does not advance, and the game's own hotkeys do nothing. Pagination never depends on the window, `ui_scale` or the text scale. A session without readers is unchanged. `[Must-match]`
+
+#### 2.10.6 Drawing and input routing (platform)
+
+1. **Frame.** An open reader is a full-screen modal window, drawn over the 640 by 480 interface frame in place of whatever screen is in front. Drawing reads only `WorldHost::open_reader()`: its grid, `style`, `phase` and `selected_row()`. The shell keeps no copy of reader state. `[Must-match]`
+2. **Styles.** `paper` fills the frame with a plain panel and draws font 101, falling back to the terminal font. `terminal` fills the frame with black and draws a one-colour font, the lowest loaded `.fon`, falling back to font 101; an antialiased font in this style draws coverage of 4 or more in the one ink colour. `selected_row()` is drawn as a 64-cell band behind its text. A byte with no glyph draws as the font's space. `[Safe rule]` The colours are the palette's nearest entries to fixed targets, outside index 0 and the cycling range: paper has panel (208, 192, 152), ink (40, 32, 24) and band (160, 136, 96); terminal has panel (0, 0, 0), ink (0, 224, 0) and band (0, 88, 0). `[May-improve]`
+3. **Cells.** Every cell has the same size: the font's widest advance over bytes `0x20` to `0x7E` plus its letter spacing, by its height plus 2, cut to the frame's share of 10 by 20 pixels. A glyph is cut to its cell, centred in the cell's width and aligned to the bottom of the font height. With no font the cell is 8 by 12. The grid of 64 by 24 cells is centred in the frame. `[Safe rule]`
+4. **`reader_text_scale`.** The setting accepts 1 or 2 (default 1). Each cell and glyph pixel becomes an s-by-s block when 64 by 24 cells at that scale fit the 640 by 480 frame; otherwise the scale used is 1. It never changes the grid or the pagination. `[Safe rule]` At scale 2 a cell may be at most 5 by 10 pixels, so with a font whose cell is larger the scale used is 1 (Decision D-56).
+5. **Enhanced unlocked view.** The same 640 by 480 frame, framed by the bezel as the Pip-Boy is. The shell scales the frame to the window, so the grid and the pixel-to-cell map are the same as in the classic view. `[Safe rule]`
+6. **Keys.** Each key goes to `reader_input`. Arrows are Up, Down, Left and Right; PageUp, PageDown, Enter (and keypad Enter), Esc and Backspace are their own keys; number-row and keypad 1 to 9 are `Digit(n)`; any other printable byte is `Char(byte)` with Shift applied. In the `Password` phase every printable byte `0x20` to `0x7E`, digits included, is `Char`. In `LockedOut` a key with no mapping is sent as Escape, so any key closes. Keys reach the reader before the movie, the dialog box, the debugger and the game's hotkeys, so those hotkeys do nothing while a reader is open. `[Safe rule]` Key repeat is SPEC-014 section 3.29's engine repeat. `[Must-match]`
+7. **Pointer.** A left press is mapped to the cell under it through the layout the drawing uses and sent as `Click { column, row, Left }`; a left press outside the grid is swallowed. A right press anywhere is sent as a right click on the nearest cell, which is Esc. Releases are swallowed. In the unlocked view presses route as interface pixels. Touch arrives as pointer records. `[Safe rule]`
+8. **Modality.** While a reader is open the world does not step: no script runs, and game time and the combat turn do not advance. There is no map hover, press or edge scroll, the cursor is the arrow, and the autoplay agent sees input as closed. `[Must-match]`
+9. **Sound.** When `outcome.sound()` is true the shell plays `ib1p1xx1` through the existing effect path, and nothing else. `[Safe rule]`
+10. **Map load.** A reader asked for during a map load is drawn on the first frame composed after the load returns; a fade that is running still holds the frame. `[Safe rule]`
+11. **Replay.** There is no new record kind. The `scaling` record carries `reader_text_scale` only when it is not 1, and a replay applies it; a log without it reads as 1, so every earlier log keeps its bytes. `[Must-match]`
+12. **Launch.** The shell calls `check_readers()` once the campaign's globals are loaded, and an error stops the launch. `mod_list:` refuses a reader file missing from its own layer and an id registered by two layers. `[Safe rule]`
+
 ## 3. Verification Criteria
 
 1. `cargo test --workspace` passes with zero regressions, including `vault_core::ui::tests` and `vault_platform::map_preview::interface_tests`. `[Must-match]`
@@ -324,6 +380,22 @@ The implementing side wrote these, as an owner decision of 2026-11-24, on the ow
 | D-48 | The margin rows step through 0, 48, 96, 144 and 192 | Implementing-side default | Half and whole steps of the default, up to twice it. Other values stay reachable in the file |
 | D-49 | The brief's `camera` record, F9 place-camera action, `--replay-frames` and `--replay-frame-every` are deferred | Owner instruction | The owner's scope for this revision |
 
+### Reader decisions (Revision 7)
+
+The implementing side wrote these, as an owner decision of 2026-12-01, on the owner's brief `docs/terminal-and-note-modal.md`.
+
+| ID | Decision | Class | Why |
+| --- | --- | --- | --- |
+| D-50 | The reader is `vault_core::ui::reader`, under section 2.1's authority, with the state, phases, input and results of section 2.10 | Owner instruction (the brief's section 2.5) | One place owns modal state; no platform copy |
+| D-51 | A 64 by 24 grid of bytes under every layout and setting | Owner instruction (question 6) | Pagination is a function of the data alone |
+| D-52 | The button sound `ib1p1xx1` on each choice, signalled by `ReaderOutcome::sound()` | Owner instruction (question 8) | The shell owns audio; the UI module names the cue, as other screens' controls do |
+| D-53 | The open reader lives in the host, beside the message box, and the program waits on the message box's wait | Implementing-side default | The reader resumes a program, which only the host can do; one wait mechanism serves both screens |
+| D-54 | Pointer input reaches the reader as grid cells, and a right press is Esc | Implementing-side default | Hit-testing by cell keeps every rectangle out of the platform, whatever the cell size or scale |
+| D-55 | Section 2.10.6 was written by the lead from the platform work, after the engine side | Implementing-side default | The engine side does not build the platform's drawing |
+| D-56 | `reader_text_scale` 2 applies only where 64 by 24 cells at that scale fit the 640 by 480 frame; with a font whose cell is above 5 by 10 pixels the scale used is 1 | Implementing-side default | The brief asks for the scale "where the frame has room"; a larger reader layer than the interface frame would be a change to how the shell presents frames |
+| D-57 | The reader's colours, the 10 by 20 cell cap and the 8 by 12 cell with no font | Implementing-side default | The brief names a plain panel and a one-colour font and leaves the values open |
+| D-58 | `reader_text_scale` has no launcher or options row | Implementing-side default | A new row would change the documentation gallery's images |
+
 ## 5. Verification Checklist
 
 - [x] Module paths only; no file path under a source directory, and no 40-character hash.
@@ -332,3 +404,4 @@ The implementing side wrote these, as an owner decision of 2026-11-24, on the ow
 - [x] Decisions record each correction to the draft and whether it is an owner instruction or a coordinator default.
 - [x] Revision 5: `cargo xtask clean-room-check` finds no source path and no 40-character hash. Every rule it adds was read from the code as it stood on 2026-11-01. Team A did not review it, because that split has ended.
 - [x] Revision 6: no source path and no 40-character hash. Every rule it adds is the owner's brief `docs/camera-follow-toggle.md` as the owner decided it, written as the code implements it on 2026-11-24.
+- [x] Revision 7: no source path and no 40-character hash. Every rule it adds is the owner's brief `docs/terminal-and-note-modal.md` with its recommended answers, written as the engine implements it on 2026-12-01. Section 2.10.6 was filled from the platform work on 2026-12-02.

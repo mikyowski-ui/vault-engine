@@ -74,6 +74,7 @@ mod pipboy;
 mod pointer;
 mod qol;
 pub(crate) use qol::{BAYER, MESSAGE_FADE_MS};
+pub(crate) mod reader;
 mod saveload;
 pub(crate) mod scene_render;
 pub(crate) use scene_render::SharedRenderer;
@@ -346,6 +347,9 @@ pub struct MapPreview {
     enhanced: Option<Box<enhanced::Enhanced>>,
     /// The touch UI's action pill bar (`--touch-ui`); off by default.
     touch: touchbar::TouchBar,
+    /// `reader_text_scale` (1 or 2): the document and terminal reader's
+    /// glyph scale where the frame has room (`reader`); never the grid.
+    reader_text_scale: u8,
     /// The `enhanced` preset's game speed, tactical overlay and HUD
     /// message (`qol`); inert under Vanilla.
     qol_state: qol::Qol,
@@ -716,6 +720,12 @@ impl MapPreview {
         if let Err(error) = host.load_campaign() {
             tracing::warn!(%error, "campaign initializer unavailable");
         }
+        // SPEC-024a §2.6.3 item 5: a reader's global outside the campaign's
+        // variables stops the launch, as the other registration checks do.
+        // Without campaign globals there is no count to hold them to.
+        if host.world.gvars.is_some() {
+            host.check_readers()?;
+        }
         // SPEC-002 §3.7: the language filter's word list, read at startup
         // before any catalog is filtered.
         host.load_language_filter();
@@ -798,6 +808,7 @@ impl MapPreview {
             menu_preferences: false,
             enhanced: None,
             touch: touchbar::TouchBar::default(),
+            reader_text_scale: 1,
             qol_state: qol::Qol::default(),
             scene_renderer: SharedRenderer::default(),
             render_frame: Default::default(),

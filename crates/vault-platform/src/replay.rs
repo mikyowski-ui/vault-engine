@@ -688,7 +688,12 @@ impl Replay {
                 self.surface = [width, height];
                 self.hover()?;
             }
-            InputCommand::Scaling { aspect_fit } => {
+            InputCommand::Scaling {
+                aspect_fit,
+                reader_text_scale,
+            } => {
+                self.session
+                    .set_reader_text_scale(reader_text_scale.unwrap_or(1));
                 self.scaling = if aspect_fit {
                     vault_render::ScalingMode::AspectFit
                 } else {
@@ -1162,7 +1167,10 @@ mod tests {
                 width: 1920,
                 height: 1080,
             });
-            log.push(InputCommand::Scaling { aspect_fit: true });
+            log.push(InputCommand::Scaling {
+                aspect_fit: true,
+                reader_text_scale: None,
+            });
             log.push(InputCommand::Enhanced {
                 settings: EnhancedSettings {
                     smooth_camera: false,

@@ -100,6 +100,11 @@ pub enum InputCommand {
     /// log without one is replayed with integer scaling.
     Scaling {
         aspect_fit: bool,
+        /// The settings' `reader_text_scale`, so a replay draws the reader
+        /// as the desktop did: written only when it is not 1, so every
+        /// other log is unchanged and reads as 1.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reader_text_scale: Option<u8>,
     },
     /// The `enhanced` preset's presentation settings: logged after the
     /// surface and scaling when an enhanced session starts, and on every

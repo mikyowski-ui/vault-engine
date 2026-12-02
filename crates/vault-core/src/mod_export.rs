@@ -3,8 +3,9 @@
 //! table overrides ([`crate::tables`]), the scripts that need the enhanced
 //! opcode range, such as the camera demo's, and everything the mod layers
 //! register ([`ModRegistry`]) with the registrations themselves, the
-//! `[[art]]`, `[[protos]]` and `[[tile_remap]]` rows of SPEC-024a §2.4
-//! included. Engine extension, not part of any specification.
+//! `[[art]]`, `[[protos]]` and `[[tile_remap]]` rows of SPEC-024a §2.4 and
+//! the `[[readers]]` rows of SPEC-024a §2.6 included. Engine extension, not
+//! part of any specification.
 use crate::tables::Table;
 use std::collections::BTreeMap;
 use vault_formats::{
@@ -12,8 +13,9 @@ use vault_formats::{
     fid::ART_DIRECTORIES,
     mod_manifest::{
         ArtRegistration, MapRegistration, ModRegistry, PROTO_CATEGORIES, PatchRegistration,
-        ProtoRegistration, ScriptRegistration, TileRemapRegistration,
+        ProtoRegistration, ReaderRegistration, ScriptRegistration, TileRemapRegistration,
     },
+    reader::ReaderDefinition,
 };
 use vault_vm::IntProgram;
 
@@ -31,12 +33,14 @@ pub struct Setup {
     pub protos: BTreeMap<(u8, u32), ProtoRegistration>,
     /// `[[tile_remap]]` rows by lowercased map file name.
     pub tile_remaps: BTreeMap<String, TileRemapRegistration>,
+    /// `[[readers]]` rows by reader id.
+    pub readers: BTreeMap<String, ReaderRegistration>,
 }
 
 impl Setup {
     /// `other` over this one: its files, scripts, maps, art and prototype
-    /// rows and tile remaps win a path, row, number or map; its patches
-    /// follow (a later patch wins a record).
+    /// rows, tile remaps and readers win a path, row, number, map or id;
+    /// its patches follow (a later patch wins a record).
     pub fn merge(&mut self, other: Setup) {
         self.files.extend(other.files);
         self.scripts.extend(other.scripts);
@@ -44,6 +48,7 @@ impl Setup {
         self.art.extend(other.art);
         self.protos.extend(other.protos);
         self.tile_remaps.extend(other.tile_remaps);
+        self.readers.extend(other.readers);
         for patch in other.patches {
             if !self.patches.contains(&patch) {
                 self.patches.push(patch);
@@ -61,7 +66,10 @@ impl Setup {
 ///   layers register, with the registrations;
 /// - every `[[art]]` row's art file that is present (a row with a name and
 ///   no file is valid, SPEC-007 §2.1.1), every `[[protos]]` row's prototype,
-///   and every `[[tile_remap]]` row's map and sidecar, with the rows.
+///   and every `[[tile_remap]]` row's map and sidecar, with the rows;
+/// - every `[[readers]]` row's definition file and, in each language
+///   served, the message file it names (`text/<language>/game/<file>`),
+///   with the rows.
 ///
 /// Base game data holds none of these, so they are what the setup adds. A
 /// malformed manifest or a registered file that is missing (an art file
@@ -138,7 +146,32 @@ pub fn setup(vfs: &dyn Vfs) -> Result<Setup, VfsError> {
     setup.patches = registry.patches;
     setup.art = registry.art;
     setup.protos = registry.protos;
+    for reader in registry.readers.values() {
+        let bytes = vfs.read(&reader.file)?;
+        // The registry parsed the file already; one it cannot read names
+        // no message file.
+        let messages = std::str::from_utf8(&bytes)
+            .ok()
+            .and_then(|text| ReaderDefinition::parse(text).ok())
+            .map(|definition| definition.messages);
+        if let Some(messages) = messages {
+            let paths: Vec<String> = vfs
+                .files()
+                .map(|path| path.as_str().to_owned())
+                .filter(|path| {
+                    let parts: Vec<&str> = path.split('/').collect();
+                    matches!(parts[..], ["text", _, "game", file] if file.eq_ignore_ascii_case(&messages))
+                })
+                .collect();
+            for path in paths {
+                let bytes = vfs.read(&path)?;
+                setup.files.insert(path, bytes);
+            }
+        }
+        setup.files.insert(reader.file.clone(), bytes);
+    }
     setup.tile_remaps = registry.tile_remaps;
+    setup.readers = registry.readers;
     Ok(setup)
 }
 
@@ -265,6 +298,56 @@ mod tests {
         assert_eq!(found.protos[&(2, 5000)].file, "tc_rock.pro");
         assert_eq!(found.tile_remaps["tc.map"].file, "maps/tc.tlx");
         // A merge keeps both sides' rows.
+        let mut merged = Setup::default();
+        merged.merge(found.clone());
+        assert_eq!(merged, found);
+    }
+
+    /// SPEC-024a Revision 7: the `[[readers]]` rows, their definition
+    /// files and the message files they name, in every language served.
+    #[test]
+    fn the_setup_carries_reader_rows_and_their_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("cell");
+        let mut files = vault_fixtures::reader::layer_files("english");
+        files.push((
+            "text/german/game/tc_term.msg".into(),
+            vault_fixtures::reader::TC_TERM_MSG.to_vec(),
+        ));
+        // A message file no reader names stays behind.
+        files.push(("text/english/game/other.msg".into(), b"{1}{}{x}\n".to_vec()));
+        for (path, bytes) in &files {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, bytes).unwrap();
+        }
+        std::fs::create_dir_all(dir.path().join("base")).unwrap();
+        let base: std::sync::Arc<dyn Vfs> =
+            std::sync::Arc::new(LocalDirProvider::mount(dir.path().join("base")).unwrap());
+        let loose = LocalDirProvider::mount(&root).unwrap();
+        let layer = vault_formats::ModLayer::new("cell", Some(loose), None, None);
+        let vfs = vault_formats::LayeredVfs::new(base, vec![layer]);
+        let found = setup(&vfs).unwrap();
+        let paths: Vec<&str> = found.files.keys().map(String::as_str).collect();
+        assert_eq!(
+            paths,
+            [
+                "data/readers/cell_console.toml",
+                "data/readers/duty_log.toml",
+                "text/english/game/tc_docs.msg",
+                "text/english/game/tc_term.msg",
+                "text/german/game/tc_term.msg",
+            ]
+        );
+        assert_eq!(
+            found.files["data/readers/cell_console.toml"],
+            vault_fixtures::reader::TERMINAL_TOML.as_bytes()
+        );
+        assert_eq!(
+            found.readers.keys().map(String::as_str).collect::<Vec<_>>(),
+            ["cell_console", "duty_log"]
+        );
+        assert_eq!(found.readers["duty_log"].file, "data/readers/duty_log.toml");
         let mut merged = Setup::default();
         merged.merge(found.clone());
         assert_eq!(merged, found);

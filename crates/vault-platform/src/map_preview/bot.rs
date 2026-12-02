@@ -95,7 +95,7 @@ impl MapPreview {
         let dialog = self.dialog.is_some();
         BotView {
             screen,
-            input_open: !dialog && !self.fade_blocks() && !self.bar_blocks(),
+            input_open: !dialog && !self.reader_open() && !self.fade_blocks() && !self.bar_blocks(),
             dialog,
             now_ms: self.clock,
         }

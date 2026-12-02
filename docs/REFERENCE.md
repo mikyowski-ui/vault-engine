@@ -1152,6 +1152,41 @@ file = "data/mymod/towns.patch.txt"
   `vault_fixtures::state::write_cam_demo_mod` ships the camera demo this way,
   leaving `scripts.lst` untouched.
 
+**Readers.** A `[[readers]]` row registers a document or a terminal that a
+script opens with `mod_reader_open`, and makes its layer scripted:
+
+```toml
+[[readers]]
+id = "cell_console"                     # [a-z0-9_-], 1-32 bytes, unique across layers
+file = "data/readers/cell_console.toml" # kind = "document" or "terminal"
+```
+
+- **Definition files.** A document names a message file under
+  `text/<language>/game/`, a title id, a first content id, a style (`paper` or
+  `terminal`) and an optional `copy_gvar`. A terminal names header and footer
+  ids, an optional skill lock or password with `attempts`, `attempts_gvar`
+  and `unlocked_gvar`, and `[[entry]]` rows whose `action` is `page`, `menu`,
+  `set_gvar`, `unlock`, `result` or `close`. SPEC-024a section 2.6 has every
+  key, default and refusal.
+- **Text.** Everything is laid out on a grid of 64 by 24 characters, the same
+  under every layout and setting. `**END-PAR**` is a blank row, `**END-PAGE**`
+  a new page, `**END-DISK**` the end.
+- **Keys.** Up and Down move the selection; Enter or 1-9 chooses; PageUp and
+  PageDown (or Left and Right) turn pages; Esc goes back one level or closes;
+  typed characters and Backspace edit a password; `C` takes a copy on a
+  document's last page. A left click on an entry, or on either half of the
+  page indicator, acts on it; a right click is Esc. The game's own hotkeys do
+  nothing and the world waits while a reader is open.
+- **Results.** A terminal gives its closing entry's `result` (0 for Esc and
+  `close`, -2 when locked out). A document gives 1 when closed on its last
+  page, 0 earlier, 2 for "take a copy".
+- **`reader_text_scale`** in `vault-engine.toml` (1 or 2, default 1) draws each
+  glyph at that scale where the 640 by 480 frame has room, otherwise at 1, and
+  never changes the grid or the pages. It has no launcher row. A recorded
+  session logs it in the `scaling` record when it is not 1.
+- **Export.** `--export-mod` carries reader rows, their definition files and
+  the message files they name.
+
 **Mod-script verification.** Every `.INT` a mod layer serves is checked
 before it enters the VM. That covers a registered script and an override of
 a retail script path. The check runs the SPEC-017 §8 stack model
@@ -4103,8 +4138,8 @@ Setup runs after a new game or a load, before the first Simulation phase: sfall'
 `hs_` scripts and `gl*` scripts, then for each scripted layer, lowest first, its rows
 attach, its global scripts load, and its other scripts load. Registration is not saved.
 
-**Words.** `0x8300..=0x83FF` is reserved. These eleven are in the set only with manifest
-scripting on. `0x830B` and up are refused at load, so a script needing a word this
+**Words.** `0x8300..=0x83FF` is reserved. These fourteen are in the set only with manifest
+scripting on. `0x830B..=0x831F` and `0x8323..=0x83FF` are refused at load, so a script needing a word this
 engine lacks takes the refused path rather than failing partway. Operands follow
 sfall's value model, with sfall mode on or off: a failed operand pops them all, has no
 effect, writes a diagnostic, and the word pushes its default. The F9 trace shows these
@@ -4123,6 +4158,9 @@ words by mnemonic in a program with manifest scripting on.
 | `0x8308` | `mod_set_hook_return` | value, index | none | Sets that return, by the point's type. A value that cannot convert leaves it |
 | `0x8309` | `mod_game_mode` | none | I | `get_game_mode`'s bits |
 | `0x830A` | `mod_art_fid` | row, category | I | The canonical art identifier of that row of that art category's resolved list, plain below row 4096 and extended above, or -1 for a row that cannot be addressed |
+| `0x8320` | `mod_reader_open` | object, id | I | Opens the reader `id` (a `[[readers]]` row); the program waits, and the reader's result is pushed when it closes. -1 at once when the id is not registered, in a hook member or setup, or with another modal screen open |
+| `0x8321` | `mod_reader_last` | none | S | The id of the last entry acted on in the most recent reader, or `""` |
+| `0x8322` | `mod_reader_exists` | id | I | 1 when an enabled layer registers `id`, else 0 |
 
 `mod_register_hook` needs a program a manifest declares. `opcode_exists` gives 0 for
 these words, and `engine_api_version` keeps its own number.

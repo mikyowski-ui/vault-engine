@@ -40,6 +40,7 @@ mod host_motion;
 mod host_movement;
 mod host_movie;
 pub mod host_player;
+pub mod host_reader;
 pub mod host_rest;
 mod host_revisit;
 pub mod host_save;
@@ -185,6 +186,8 @@ mod persistence_tests;
 mod player_art_tests;
 #[cfg(test)]
 mod progression_tests;
+#[cfg(test)]
+mod reader_tests;
 #[cfg(test)]
 mod registered_head_tests;
 #[cfg(test)]

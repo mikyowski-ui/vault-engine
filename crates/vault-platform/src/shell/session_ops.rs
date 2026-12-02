@@ -40,7 +40,15 @@ impl Shell {
     /// through the same viewport.
     pub(super) fn log_scaling(&mut self) {
         let aspect_fit = self.scaling == ScalingMode::AspectFit;
-        self.record(InputCommand::Scaling { aspect_fit });
+        let reader_text_scale = self
+            .session
+            .as_ref()
+            .map(|session| session.reader_text_scale())
+            .filter(|scale| *scale != 1);
+        self.record(InputCommand::Scaling {
+            aspect_fit,
+            reader_text_scale,
+        });
     }
     /// An enhanced session's settings reach the log after the surface and
     /// scaling, so a replay presents the same layers; a Vanilla session

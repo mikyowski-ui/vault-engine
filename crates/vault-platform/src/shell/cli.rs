@@ -493,6 +493,10 @@ pub(super) fn start(
     args.preview.backdrop_cache_mib = config
         .filter(|_| args.replay_inputs.is_none())
         .and_then(|config| config.backdrop_cache_mib);
+    // The reader's text scale; a replay takes it from its `scaling` record.
+    args.preview.reader_text_scale = config
+        .filter(|_| args.replay_inputs.is_none())
+        .and_then(|config| config.reader_text_scale);
     // SPEC-024b §3.1: `--sfall` wins; a replay reads no settings.
     if args.replay_inputs.is_none() {
         args.preview.sfall |= modded

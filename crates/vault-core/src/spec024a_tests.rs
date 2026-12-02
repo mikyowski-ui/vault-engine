@@ -655,6 +655,12 @@ fn t4_the_load_time_vectors() {
         (0x8309, false, true, true),
         (0x830a, false, true, true),
         (0x830b, false, false, false),
+        (0x831f, false, false, false),
+        // Revision 7: the reader words.
+        (0x8320, false, true, true),
+        (0x8321, false, true, true),
+        (0x8322, false, true, true),
+        (0x8323, false, false, false),
         (0x83ff, false, false, false),
         (0x8281, false, false, true),
     ] {
@@ -673,6 +679,7 @@ fn t4_the_load_time_vectors() {
         assert_eq!(usize::from(row.name == cells[1]), 1, "{line}");
     }
     assert!(table.row(0x830b).is_none());
+    assert!(table.row(0x8323).is_none());
 }
 /// N13 and N14: accepted, one diagnostic at setup, and nothing runs.
 #[test]

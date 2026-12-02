@@ -1,6 +1,6 @@
 # SPEC-024a: Engine Hooks and Mod Scripts
 
-**Status:** approved by the Spec-Author sub-agent (Team A), 2026-10-31, under AGENTS.md "Spec Authoring (Team A)". Revisions 2 and 3 (Team A, 2026-10-31), Revision 4 (2026-11-01, by the implementing side as an owner instruction), Revision 5 (2026-11-27, by the implementing side as owner decisions), and Revision 6 (2026-12-01, by the implementing side on the owner brief `docs/manifest-script-dialogue-msg.md`); see "Revision history".
+**Status:** approved by the Spec-Author sub-agent (Team A), 2026-10-31, under AGENTS.md "Spec Authoring (Team A)". Revisions 2 and 3 (Team A, 2026-10-31), Revision 4 (2026-11-01, by the implementing side as an owner instruction), Revision 5 (2026-11-27, by the implementing side as owner decisions), Revision 6 (2026-12-01, by the implementing side on the owner brief `docs/manifest-script-dialogue-msg.md`), and Revision 7 (2026-12-01, by the implementing side on the owner brief `docs/terminal-and-note-modal.md`); see "Revision history".
 
 **Provenance.** Author: the Spec-Author sub-agent (Team A), 2026-10-31. Sources:
 
@@ -18,6 +18,8 @@ No decompilation, disassembly, re-implementation source, game asset, research-va
 **Provenance of Revision 4.** The owner ended the Team A/B split on 2026-11-01, and this revision is an owner instruction, on the owner's brief for Phase B of that date. The implementing side wrote it. It moves one file's path and changes no rule. No decompilation, disassembly, re-implementation source or game asset was used.
 
 **Provenance of Revision 5.** Owner decisions of 2026-11-27 on the owner brief `docs/extended-art-namespaces.md` (extended art addressing and additive art and prototype rows), written by the implementing side; the owner ended the Team A/B split on 2026-11-01. Sources: that brief, this spec, SPEC-007, SPEC-017, and the engine this side builds. No decompilation, disassembly, re-implementation source or game asset was used.
+
+**Provenance of Revision 7.** Owner decisions of 2026-12-01 on the owner brief `docs/terminal-and-note-modal.md` (a data-driven document and terminal reader), with every recommended answer of its section 8 taken, written by the implementing side; the owner ended the Team A/B split on 2026-11-01. Sources: that brief, this spec, SPEC-002, SPEC-005, SPEC-006, SPEC-008, SPEC-013, SPEC-014, SPEC-018, SPEC-020, SPEC-024b, and the engine this side builds. No decompilation, disassembly, re-implementation source or game asset was used.
 
 **Fixtures:** `tests/fixtures/spec024a/`, written by Team A from this spec. They are not in `oracle/`, which is reserved for research-side vectors, with one exception since Revision 4: the hook list is `oracle/SPEC-024/hook-points.tsv` (Decision D-34).
 
@@ -50,6 +52,11 @@ No decompilation, disassembly, re-implementation source, game asset, research-va
   - **New section 9.6.** Vectors D1 to D13.
   - **Section 7.1.** The owner confirmed word `0x830A` for `mod_art_fid` on 2026-12-01 (Decision D-35). Section 2.4's example file name is now 12 bytes.
   - **Unchanged.** Every hook, word, chain rule and earlier vector. A session with no `[[scripts]]` row resolves every program, local count and dialogue file as before, with the same save and replay bytes.
+- **Revision 7 (2026-12-01, the implementing side).** Owner decisions on the brief `docs/terminal-and-note-modal.md`, with its recommended answers to all nine open questions.
+  - **New section 2.6.** Manifests gain `[[readers]]` rows, which make a layer scripted, and reader definition files with their launch checks (Decisions D-51 to D-69).
+  - **Sections 1, 1.1, 2.1, 7.1 and 7.3, and `mod-words.tsv`.** Words `0x8320` `mod_reader_open`, `0x8321` `mod_reader_last` and `0x8322` `mod_reader_exists`, dispatch indices 800 to 802, in the set only with manifest scripting on. The words refused at load are now `0x830B..=0x831F` and `0x8323..=0x83FF`.
+  - **Sections 9 and 10.** `tests/fixtures/spec024a/reader.rs`, load-time vectors for the new words and both refused runs, and reader vectors R1 to R14 (section 9.7).
+  - **Unchanged.** Every hook, chain rule, earlier word and earlier vector. A session with no `[[readers]]` row has no new word, file, screen, record or hashed value, and its saves and replays keep their bytes.
 
 ## Clean-Room Rules for Spec Authors
 
@@ -73,8 +80,9 @@ This spec defines:
 3. how scripts attach, and how global scripts load (section 4);
 4. the order of a chain, how returns combine, and what an error does (section 5);
 5. the determinism rules (section 6);
-6. the reserved word range and its first eleven words (section 7);
-7. since Revision 5, the art, prototype and tile-remap rows a manifest registers (section 2.4).
+6. the reserved word range and its fourteen words (section 7);
+7. since Revision 5, the art, prototype and tile-remap rows a manifest registers (section 2.4);
+8. since Revision 7, the document and terminal readers a manifest registers (section 2.6).
 
 Section 8 records what stays out of scope. The chain and the registry stay in `vault_core::host`, the words in `vault_vm::extensions`, and manifests in `vault_platform::mods`.
 
@@ -108,7 +116,7 @@ These amendments apply only while manifest scripting is on. SPEC-024b and SPEC-0
 | SPEC-024b section 6.2, who may register | A manifest script counts as a global script |
 | SPEC-024b section 6.20 and Decision D-24 | No change: the 20 tier P2 hooks stay inert in both blocks. Revision 1's exception for `HOOK_ADJUSTFID` is gone, because SPEC-024b Revision 4 gives that hook a boundary |
 | SPEC-024b section 1, invariant | With sfall mode off, a hook point can run for manifest members. `hs_*.int`, sfall's words, arrays, and the sidecar still do not exist |
-| SPEC-017 section 2.1 and SPEC-024b section 3.2 | Dispatch indices 768 to 778 are registered slots (section 7.1). Every other index those sections call unregistered stays so |
+| SPEC-017 section 2.1 and SPEC-024b section 3.2 | Dispatch indices 768 to 778 and (Revision 7) 800 to 802 are registered slots (section 7.1). Every other index those sections call unregistered stays so |
 | SPEC-007 sections 2.1.1 and 2.1.2 (Revision 5) | Not limited to manifest scripting: a layer's `[[art]]` rows extend the resolved art lists, and a `[[tile_remap]]` row gives a map its `VTLX` sidecar, whenever the layer is enabled (section 2.4) |
 | SPEC-017 section 5.2 rule 107 (Revision 5) | Its extended-identifier case (SPEC-017 Revision 7, Decision 52) applies in any session with a list past 4,096 rows |
 
@@ -116,7 +124,7 @@ These amendments apply only while manifest scripting is on. SPEC-024b and SPEC-0
 
 ### 2.1 Manifest scripting
 
-A layer is **scripted** when its `vault-mod.toml` has at least one `[[hooks]]` or `[[global_scripts]]` row. `[Must-match]`
+A layer is **scripted** when its `vault-mod.toml` has at least one `[[hooks]]`, `[[global_scripts]]` or (Revision 7) `[[readers]]` row. `[Must-match]`
 
 - **Manifest scripting** is on exactly when at least one enabled layer is scripted. Enabling the layer is the opt-in, and there is no separate switch. `[Safe rule]`
 - It is fixed when the session is built. Loading a save does not change it. `[Safe rule]`
@@ -219,6 +227,8 @@ file = "maps/tc_hall.tlx"    # the VTLX sidecar of SPEC-007 section 2.1.2
   - a `[[tile_remap]]` whose map or sidecar the VFS does not serve, or whose sidecar breaks SPEC-007 section 2.1.2: `[[tile_remap]] of map <map>: ...`.
 - An `[[art]]` `file` that no layer serves is **not** refused: the row has a name and no file, and an object with that art is logged and not drawn (Decision D-44).
 
+**Talking heads and layer audio (added with SPEC-010 Revision 2).** A talking-head index resolves through the resolved `heads` list: the served `art/heads/heads.lst` first (base data, or a layer that replaces it whole), then a layer's registered `[[art]]` row of category `heads` at that index, whose `file` is the head's stem. A row that no list or registration supplies, including an empty gap row, is a missing head as before (SPEC-006 section 3.11 safe rule). `[Must-match]` for rows of the served list. A registered `heads` row carries no fidget counts, so its head has none: the counts are 0 for every mood, with no probing of fidget files; the session-start draw and the idle-wait draws are made as SPEC-006 section 3.11 gives for a count of 0, and the head shows only its speech frames, with that section's safe-rule diagnostic (SPEC-010 Decision D-29). `[Safe rule]` A layer may ship a head's speech as `.acm` or Ogg Vorbis `.ogg` files beside its `.LIP` files; which file a request reads is SPEC-010 section 6.13.
+
 ### 2.5 Dialogue files of registered script rows (Revision 6)
 
 A manifest's `[[scripts]]` table registers a script row past the served `scripts/scripts.lst` (`docs/REFERENCE.md`, the mod manifest): `file` (a name ending in `.int`, stored lowercase), `index` (0 to `0x00FFFFFF`) and an optional `local_vars` (0 to 1,000,000, default 0). Such a row does not make a layer scripted (section 2.1). This section says how a row's name is resolved, and so where its dialogue lines come from.
@@ -235,6 +245,130 @@ A manifest's `[[scripts]]` table registers a script row past the served `scripts
 7. **A file that cannot be used.** When the file is absent or unreadable, every text read from it is `Error`, the program goes on, and nothing panics. A file that stops early keeps the records before the failure (SPEC-002 section 3.5) and gives `Error` for the rest. `[Safe rule]`
 8. **Diagnostic.** For a registered row only, an absent or unreadable file writes one line, once per path: `<path>: message file of registered script row <row> is missing or unreadable`. A `scripts.lst` row's missing file stays silent, as before. The line is a session diagnostic: it is in no hash, save or replay record. `[May-improve]`
 9. **Nothing else changes.** No cache key, hash input or save field changes. A session with no `[[scripts]]` row takes the same path and gives the same bytes in saves and replays. `[Must-match]`
+
+### 2.6 Document and terminal readers (Revision 7)
+
+A manifest may register **readers**: pages of text and menus of choices, driven by data, opened by a script with `mod_reader_open` (section 7.3), and drawn by the shell as a modal screen under SPEC-020 section 2.10. The owner brief `docs/terminal-and-note-modal.md` is the source; this section is its normative text. `[Must-match]` for the grammar and the vectors of section 9.7.
+
+#### 2.6.1 The manifest row
+
+```toml
+[[readers]]
+id = "cell_console"                  # [a-z0-9_-], 1-32 bytes, unique across enabled layers
+file = "data/readers/cell_console.toml"
+```
+
+| Key | Required | Rule |
+| --- | --- | --- |
+| `id` | Yes | `[a-z0-9_-]`, 1 to 32 bytes. Unique across enabled layers, compared as exact bytes |
+| `file` | Yes | A layer-relative VFS path, kept normalized. The file must be in the manifest's own layer |
+
+- A `[[readers]]` row makes its layer scripted (section 2.1, Decision D-52): manifest scripting turns on, the words of section 7 load, the layer's `mod_stack` record is written (section 2.3), and `id` and `api` are required as for any scripted table. `[Must-match]`
+- The file is read through the `Vfs` layers, so a higher layer may replace it as an ordinary file override. `[Safe rule]`
+- The definitions are read and checked once, when the session's resources are built, and add no value to `state_hash`, `combat_hash`, the checkpoint stream or any save (section 6 item 10). `[Must-match]`
+
+#### 2.6.2 Definition files
+
+A definition file uses the manifest's TOML subset: quoted strings, decimal integers, `#` comments, and the array table `[[entry]]`. A key not listed below for the file's `kind` is an error, and so is any other table. `[Must-match]`
+
+**Document** (`kind = "document"`).
+
+| Key | Required | Default | Rule |
+| --- | --- | --- | --- |
+| `kind` | Yes | | `"document"` |
+| `messages` | Yes | | A message file under `text/<language>/game/`: one path component, no control byte, ending `.msg` in any case |
+| `title` | Yes | | The title's message id, 0 or more |
+| `first` | Yes | | The first content id, 0 or more; at most 500 ids are read |
+| `style` | No | `"paper"` | `"paper"` or `"terminal"` |
+| `copy_gvar` | No | -1 | A campaign global "take a copy" sets to 1, or -1 for none |
+
+A document has no `[[entry]]`.
+
+**Terminal** (`kind = "terminal"`).
+
+| Key | Required | Default | Rule |
+| --- | --- | --- | --- |
+| `kind` | Yes | | `"terminal"` |
+| `messages` | Yes | | As a document's |
+| `header` | Yes | | The first header message id, 0 or more |
+| `header_lines` | No | 1 | 0 to 12 header records, from `header` |
+| `footer` | No | -1 | The footer's message id, or -1 for none |
+| `style` | No | `"terminal"` | `"paper"` or `"terminal"` |
+| `lock_skill` | No | -1 | A SPEC-013 skill index 0 to 17, or -1 for no skill lock |
+| `lock_modifier` | No | 0 | Any integer, added to the effective skill |
+| `attempts` | No | 3 | 1 to 99 |
+| `attempts_gvar` | No | -1 | The global failed attempts are counted in. Required (not -1) with a lock or a password |
+| `unlocked_gvar` | No | -1 | The global set to 1 once unlocked, or -1 |
+| `password` | No | -1 | The password's message id, or -1 for none |
+| `locked_text` | No | -1 | The locked and password screens' message id, or -1 |
+| `lockout_text` | No | -1 | The lockout screen's message id, or -1 |
+
+**Entries** (`[[entry]]`, terminals only, in file order).
+
+| Key | Required | Default | Rule |
+| --- | --- | --- | --- |
+| `id` | Yes | | `[a-z0-9_-]`, 1 to 32 bytes, unique in the file |
+| `menu` | No | `""` | `""` for the top menu, or the `id` of an entry whose action is `menu` |
+| `text` | Yes | | The entry's line, a message id 0 or more |
+| `condition_gvar` | No | -1 | The entry shows only while this global is at least `condition_min`; -1 always shows it |
+| `condition_min` | No | 1 | Any integer |
+| `action` | Yes | | `page`, `menu`, `set_gvar`, `unlock`, `result` or `close` |
+| `page` | With `page` | | The first content id, 0 or more, read as a document's |
+| `gvar` | With `set_gvar` | | The global, 0 or more |
+| `value` | No | 0 | `set_gvar`'s value |
+| `result` | No | 0 | The value `unlock` and `result` close with |
+
+A key an action does not read is allowed and still takes its own rule (Decision D-56). Every global key is -1 or more.
+
+#### 2.6.3 Launch checks
+
+Each of these stops the launch. `[Safe rule]`
+
+1. In the manifest, with `mod_list:` and the layer's name, as a malformed manifest does today: a `[[readers]]` row with a bad or missing `id` or `file`, an unknown key, or two rows of one manifest with one `id`.
+2. Across enabled layers: two layers registering one reader `id`, `mod registration: reader "<id>" is registered by both "<lower>" and "<higher>"`. The shell also refuses it with `mod_list:`, as its other cross-layer conflicts.
+3. A `file` the layer does not hold, with `mod_list:` (the shell's layer check), and a `file` the VFS does not serve, with `mod registration: "<mod name>": [[readers]] <id>: <file> is not served`.
+4. A definition file that is not UTF-8 text or breaks section 2.6.2, with `mod registration: "<mod name>": [[readers]] <id>: <file>: line <n>: <reason>` (line 0 for a whole-file rule): an unknown key or table; a missing required key; a `kind` other than `document` or `terminal`; a bad message file name; a lock or password without `attempts_gvar`; `attempts` outside 1 to 99; a `lock_skill` outside -1 and 0 to 17; a duplicate entry `id`; a `menu` naming no entry of action `menu`; a menu cycle; an unknown `action`; more than 9 entries in one menu; a global below -1.
+5. At session start, once the campaign's globals are loaded: a global at or past the campaign's variable count, with `mod registration: "<mod name>": [[readers]] <id>: <file>:`, the key, and `names global <n>, outside the campaign's <count> variables`. The engine writes the same line as a diagnostic at session setup, and a reader whose global is out of range does not open (Decision D-64).
+6. Under `fallout1`, a reader with `copy_gvar` gets one diagnostic at setup naming it: "take a copy" sets its global only, and no holodisk lists the copy (Decision D-54). It does not stop the launch.
+
+#### 2.6.4 Text grid and pages
+
+All of this section is `[Safe rule]`, and pagination is `[Must-match]` for the vectors.
+
+1. Every reader lays out text on a grid of 64 columns by 24 rows of bytes, whatever the window, `ui_scale` or text scale, so pagination is a function of the data alone.
+2. Each message record is one paragraph: it starts a new row and wraps at 64 columns at its last space. A run of more than 64 bytes with no space is cut at column 64, and the rest goes on in the next row (Decision D-60). `**END-PAR**` is one blank row, `**END-DISK**` ends the text, and `**END-PAGE**` starts a new page; one at the start of a page makes no empty page. The markers compare as exact bytes.
+3. Content ids are read in ascending order from the first id, over at most 500 ids, as SPEC-008 section 3.8 reads a disk. An absent id inside the window shows SPEC-002 section 3.5's placeholder `Error` and does not stop. A missing message file shows the placeholder for every id, with one diagnostic per reader.
+4. **Document page.** Row 0 the title's first wrapped row, row 1 blank, rows 2 to 21 the body (20 rows), row 22 blank, row 23 the page indicator `<page>/<pages>` in decimal, right-aligned to column 63. A body that fills row 21 goes on to a new page. A document with no content is one page with the title only. On the last page of a document with `copy_gvar`, row 23 shows `[C]` from column 0 (Decision D-59).
+5. **Terminal menu.** Rows 0 onwards the header: records `header` to `header + header_lines - 1`, each wrapped, at most 12 rows in all. Then one blank row, then one row per shown entry, `[n] ` and its text cut at column 64, numbered from 1 in file order among the entries of the current menu whose condition holds. Row 23 the footer's text.
+6. **Terminal page.** An entry's `page` action shows its text as a body below the header and its blank row, down to row 21, with the page indicator on row 23 instead of the footer (Decision D-61).
+7. **Lock, password and lockout screens.** The header and its blank row, then `locked_text` (or, on the lockout screen, `lockout_text`) wrapped, then a blank row, then `[1] Use skill` and `[2] Leave` (lock) or `> ` and one `*` per typed byte (password). Row 23 the footer (Decision D-58).
+8. Bytes are drawn as stored; a byte the font has no glyph for draws as its space.
+
+#### 2.6.5 Input, locks, actions and results
+
+All of this section is `[Safe rule]`, and the results are `[Must-match]` for the vectors.
+
+1. **Keys.** Up and Down move the selection; Enter or the entry's digit 1 to 9 chooses; PageUp, PageDown, Left and Right turn pages, and Enter turns a document's page on; Esc goes back one level (a sub-menu to its parent with the left entry selected, a terminal page to its menu) and closes the reader from the top menu, a document, or the lock or password screen.
+2. **Pointer.** The shell maps a press to a grid cell. A left press on an entry row chooses it; on the lock screen's rows it chooses that choice; on the page indicator's left half (its first `floor(w/2)` columns) it turns back and on the rest it turns on; on `[C]` it takes a copy. A right press is Esc. A press on a locked-out terminal closes it.
+3. **Opening.** `mod_reader_open` opens a modal screen. The calling program waits at the next instruction and the world does not advance, as for `message_box` (SPEC-024b section 4.11): the same wait, the same release, and a global or hook script's member is resumed as a closed box resumes it. It gives -1 at once, with no screen and one diagnostic, when: no enabled layer registers the id; it is called in a hook member or in session setup; another modal screen is open (a reader, a message box, or a game dialogue, Decision D-63); or a global of the reader is outside the campaign's variables. A failed operand also gives -1 (section 7.2, Decision D-67). A reader asked for while a map loads is shown when the load completes.
+4. **Gates** (Decision D-62). On opening, a terminal whose `attempts_gvar` is at least `attempts` shows the lockout screen. Otherwise one whose `unlocked_gvar` is 1 shows its menu. Otherwise a skill lock comes first, then a password, then the menu; `unlocked_gvar` becomes 1 when the last gate is passed.
+5. **Lock.** Use the skill makes one SPEC-006 section 3.4 skill check on the player's effective skill `lock_skill` plus `lock_modifier`, with the player's critical chance and the game tick, in the shared generator, at the choice step. Success or critical success passes the gate. Failure adds 1 to `attempts_gvar`; critical failure sets it to `attempts`. Reaching `attempts` shows the lockout screen at once. Leave closes with 0.
+6. **Password.** Printable bytes `0x20` to `0x7E` append, at most 16 (a digit key types its digit); Backspace removes one; Enter submits; the typed text shows as `*`. The comparison with the password message's text is exact after ASCII case folding; an absent password message matches nothing, with a diagnostic. A wrong password is a failed attempt and clears the typed text.
+7. **Lockout.** Any key or press closes with -2.
+8. **Actions.** `page` shows the text; `menu` opens the sub-menu whose entries name this entry in `menu`; `set_gvar` sets the global and the reader stays (shown entries are recomputed); `unlock` unlocks object O as `obj_unlock` does (SPEC-005 section 2.5), then closes with `result`; a null O makes it a diagnostic, and it still closes; `result` closes with `result`; `close` closes with 0.
+9. **Results.** A terminal pushes the closing entry's `result`, 0 for Esc and `close`, and -2 for a lockout. A document pushes 1 when closed on its last page, 0 when closed earlier, and 2 when closed by "take a copy", which sets `copy_gvar` to 1. `mod_reader_last` then gives the last entry acted on (`""` after a document).
+10. **No experience.** The engine grants no experience for an unlock; a script may, on the pushed result.
+11. **Sound.** Each choice (an entry, a lock choice, a password submit, take a copy) plays SPEC-014's button sound `ib1p1xx1`, and nothing else does (Decision D-55).
+12. **Hotkeys and combat.** While a reader is open the game's own hotkeys do nothing, and a combat turn does not advance; the shell routes every key and press to the reader.
+
+#### 2.6.6 Determinism
+
+All of this section is `[Must-match]`.
+
+1. Every choice comes from logged key and pointer records, so a replay gives the same screens, results, global writes and draws. No new input record is needed.
+2. The only world effects are the global writes the data names, written straight to the campaign array under both profiles (Decision D-65), the object unlock, the lock's draws, and the pushed result. Each reaches `state_hash` only through covered state it changes.
+3. Reader state is UI state: not saved, outside every hash and stream. Attempts and unlocks persist only through the globals the data names, so `SAVE.DAT` does not change (section 6 item 10).
+4. A session with no `[[readers]]` row has no new file, screen, record, diagnostic or saved or hashed value. With no scripted layer it has no new word either. A session scripted by other rows has the three words, as it has every word of section 7: `mod_reader_exists` gives 0 and `mod_reader_open` gives -1 there, so a script can test for another mod's reader (Decision D-69).
 
 ### 2.3 Replays
 
@@ -461,10 +595,10 @@ So two runs of one log, with the same layers, give identical checkpoint streams 
 | `0x8300..=0x83FF` | **This spec** | New |
 | `0x8400` and up | None | Bits 10 to 14 set: refused at load unless a slot-1 push (SPEC-004 section 2.5), unchanged |
 
-It collides with neither spec: SPEC-017 stops at `0x82FF`, and `sfall-opcodes.tsv` stops at `0x8281`. The words dispatch on the low ten bits, as SPEC-004 section 3.8 requires, as indices 768 to 778.
+It collides with neither spec: SPEC-017 stops at `0x82FF`, and `sfall-opcodes.tsv` stops at `0x8281`. The words dispatch on the low ten bits, as SPEC-004 section 3.8 requires, as indices 768 to 778 and 800 to 802.
 
-- `0x8300..=0x830A` are in the set only with manifest scripting on, under either profile and with sfall mode on or off. Otherwise a program containing one is refused at load, as today. A layer with only section 2.4's rows is not scripted, so these words are not in its set. `[Must-match]`
-- `0x830B..=0x83FF` are refused at load in every session. A script using a word this engine does not have takes the mod-script check's refused path, rather than failing partway through. `[Safe rule]`
+- `0x8300..=0x830A` and (Revision 7) `0x8320..=0x8322` are in the set only with manifest scripting on, under either profile and with sfall mode on or off. Otherwise a program containing one is refused at load, as today. A layer with only section 2.4's rows is not scripted, so these words are not in its set. `[Must-match]`
+- `0x830B..=0x831F` and `0x8323..=0x83FF` are refused at load in every session. A script using a word this engine does not have takes the mod-script check's refused path, rather than failing partway through. `[Safe rule]`
 - `opcode_exists` gives 0 for these words, because it reports P1 rows of SPEC-024b only. `[Safe rule]`
 - `engine_api_version` (`0x8200`) stays as it is. This range has its own version. `[Safe rule]`
 
@@ -491,6 +625,9 @@ Numbers, pop order, and pushes are `[Must-match]`. Pop order is first popped to 
 | `0x8308` | `mod_set_hook_return` | value A, index I | none | Sets return `index`, converted by the point's return type. Ignored out of range or outside a chain |
 | `0x8309` | `mod_game_mode` | none | I | The bit set of SPEC-024b section 4.4 |
 | `0x830A` | `mod_art_fid` | row I, category I | I | Revision 5. The canonical art identifier (SPEC-007 section 2.1.1 item 5) of row `row` of art category `category`'s resolved list: the plain identifier below 4096, the extended one above. -1 when no identifier addresses the row: a category outside 0 to 10, a negative row, a `critters` or `heads` row above 4095, or a row at or past the resolved list's end |
+| `0x8320` | `mod_reader_open` | object O, id S | I | Revision 7. Opens reader `id` (section 2.6) as a modal screen on object O (null allowed); the program waits at the next instruction and gets the reader's result when it closes (section 2.6.5). -1 at once, with one diagnostic, when it cannot open, and for a failed operand |
+| `0x8321` | `mod_reader_last` | none | S | Revision 7. The id of the last entry acted on in the most recent reader to close, or `""` |
+| `0x8322` | `mod_reader_exists` | id S | I | Revision 7. 1 when an enabled layer registers reader `id` (exact bytes), else 0 |
 
 `mod_art_fid` lets a script carry an art identifier as a plain integer, as `obj_art_fid` returns it, without assembling bit 31 by hand. `[Safe rule]`
 
@@ -543,6 +680,7 @@ All data is synthetic. Everything is in `tests/fixtures/spec024a/`, except `hook
 | `hook-order-rev4.tsv` | Section 9.2's vectors O12 to O15, on points from SPEC-024b Revision 4 |
 | `oracle/SPEC-024/hook-points.tsv` | Section 3's list, with every row of `sfall-hooks.tsv`. Its `fires` column is `yes` for the 30 points, else `no` |
 | `mod-words.tsv` | Section 7.3's table, for the stack model |
+| `reader.rs` | Revision 7: section 9.7's message files, terminal and document definitions, a manifest builder, a layer's files and an opening script (`vault_fixtures::reader`) |
 
 ### 9.1 The program
 
@@ -683,6 +821,9 @@ Run each with N1's mod loaded and `ap_cost` at 1, unless a row says otherwise. S
 | `0x8309` | Refused at load | Loads | Loads |
 | `0x830A` | Refused at load | Loads | Loads |
 | `0x830B` | Refused at load | Refused at load | Refused at load |
+| `0x831F` | Refused at load | Refused at load | Refused at load |
+| `0x8320`, `0x8321`, `0x8322` | Refused at load | Loads | Loads |
+| `0x8323` | Refused at load | Refused at load | Refused at load |
 | `0x83FF` | Refused at load | Refused at load | Refused at load |
 | `0x8281` | As SPEC-017 Vector P | As SPEC-017 Vector P | Loads |
 
@@ -729,6 +870,27 @@ All synthetic. The base `scripts.lst` has four rows; row 3 is `synth_base.int` w
 
 Also: lists 0, -1 and the least integer give `Error`; a manifest name `SYNTH_A.INT` is stored as `synth_a.int` and finds the file; with no `scripts.lst` served at all, a registered row's program does not load, its local count is the registration's, and its texts are `Error`.
 
+### 9.7 Reader vectors (Revision 7)
+
+All synthetic, from `tests/fixtures/spec024a/reader.rs`. `tc_term.msg` holds 100 `SECURITY CONSOLE 7`, 101 `WELCOME, OPERATOR`, 102 `ESC: LOG OFF`, 110 `ACCESS LOCKED`, 111 `TERMINAL LOCKED OUT`, 120 `Kestrel`, 200 `Read duty log`, 201 `Open cell door`, 300 `Day 1. Quiet.` and 301 `**END-DISK**`. `tc_docs.msg` holds 900 `DUTY LOG`, 1000 `Day 1. Quiet.`, 1001 `**END-PAGE**`, 1002 `Day 2. The door jammed.` and 1003 `**END-DISK**`. Terminal A has header 100 with two lines, footer 102, `locked_text` 110, `lockout_text` 111, entry `log` (`page = 300`) and entry `door` (`unlock`, result 2). Document B has title 900 and first 1000. Rows not listed are 64 spaces.
+
+| Vector | Setup | Input | Result |
+| --- | --- | --- | --- |
+| R1 (A) | Terminal A | Open | Rows 0 `SECURITY CONSOLE 7`, 1 `WELCOME, OPERATOR`, 3 `[1] Read duty log`, 4 `[2] Open cell door`, 23 `ESC: LOG OFF` |
+| R2 (A) | R1 | `Digit1`, then `Escape` | Rows 0-1 the header, 3 `Day 1. Quiet.`, 23 `1/1` in columns 61-63; then R1's grid |
+| R3 (A) | R1, on a locked door | `Digit2` | The door unlocks, the reader closes, the program gets 2, and `mod_reader_last` gives `door` |
+| R4 (B) | Document B | Open, `PageDown`, `Escape` | Row 0 `DUTY LOG`, row 2 `Day 1. Quiet.`, row 23 `1/2` in columns 61-63; then row 2 `Day 2. The door jammed.` and `2/2`; then result 1. `Escape` on page 1 gives 0 |
+| R5 (C) | A with `lock_skill = 12`, `attempts_gvar = 640`, global 640 at 0, tick below 864000, effective Science 40 | `Digit1` with a next 1-100 draw of 41, then of 40 | Margin -1 fails: global 640 is 1 and the lock screen stays (rows 3 `ACCESS LOCKED`, 5 `[1] Use skill`, 6 `[2] Leave`); then R1's grid |
+| R6 (C) | R5 with global 640 at 3 | Open, any key | Row 3 `TERMINAL LOCKED OUT`; result -2 |
+| R7 | A with `password = 120`, `attempts_gvar = 640` | Type `kEsTrEL`, `Enter` | Row 5 `> *******`; R1's grid. Three wrong passwords set global 640 to 3 and lock out |
+| R8 | Nested menus | Into a sub-menu of a sub-menu, then `Escape` three times | Back one level each time, with the left entry selected; the third closes with 0 |
+| R9 | Entry `b` with `condition_gvar = 5`, `condition_min = 2`, entry `c` setting global 5 to 2 | `Digit2` | `c` sets the global and the reader stays; `b` now shows as `[2]` and `c` moves to `[3]`. With every entry hidden only the header and footer show, and `Escape` closes with 0 |
+| R10 | Terminal A, object 0 | `Digit2` | One diagnostic; closes with 2 |
+| R11 | B with `copy_gvar = 77` | `PageDown`, `C` | Row 23 `[C]` from column 0; result 2; global 77 is 1 |
+| R12 | A document of a 64-byte word, a 65-byte word, `**END-PAR**`, and 69 bytes of words | Open | One row of 64 bytes; 64 bytes then 1; one blank row; a row cut at the last space, then the rest |
+| R13 | Each of vector D's files (`id = "Cell Console"`, an entry with `menu = "nowhere"`, `password = 120` with `attempts_gvar = -1`, ten entries in one menu) | Build the session | Refused, as section 2.6.3 says |
+| R14 | No `[[readers]]` row | Build and set up a session | No diagnostic and the same `state_hash`; without a scripted layer, no word `0x8320..=0x8322` in its set |
+
 ## 10. Required Tests
 
 1. Every row of `hook-order.tsv` and `hook-order-rev4.tsv`, on the engine's chain: the turn order, the outcome, ret0 after each turn, and the result.
@@ -747,6 +909,7 @@ Also: lists 0, -1 and the least integer give `Error`; a manifest name `SYNTH_A.I
 14. `hook-points.tsv` has every row of `sfall-hooks.tsv`, with the same IDs, names, and types, and its `fires` column is `yes` exactly for tier P1.
 15. With sfall mode off, Esc stops a rest at once with no `HOOK_RESTTIMER` member, and at the next step with one. Under `fallout1`, a row on `HOOK_CARTRAVEL` or `HOOK_ENCOUNTER` runs nothing.
 16. Revision 5: vectors W23 to W27; every refusal of section 2.4; a registered art row and prototype resolving from the layer, through a map, a slot save and a load of a load with the identifier kept bit for bit; the same save in a session without the layer; and a session with none of section 2.4's rows unchanged.
+17. Revision 7: vectors R1 to R14; the three words through synthetic programs, including -1 from session setup, from a hook member, with another modal open and for a failed operand, and `mod_reader_exists` 1 and 0; the load-time vectors of both refused runs; every refusal of section 2.6.3; a slot image that is the same after using a reader and differs only through the named global after a `set_gvar`; and a session without readers that hashes as before.
 
 ## 11. Decisions
 
@@ -804,6 +967,25 @@ Each decision is marked as an owner instruction or a Team A default.
 | D-48 | The fallback is per field, not per row: a `scripts.lst` row without a usable `local_vars` takes the registration's count | Implementing-side default | It is what loading and counting did before; the two sources cannot share a row at launch |
 | D-49 | The missing-file line is written for registered rows only, with one wording for absent and unreadable | Implementing-side default, on the brief's `[May-improve]` | A base row's missing file was silent and stays so, so no existing session gains a line |
 | D-50 | A higher layer's dialogue file replaces a lower layer's whole file; records are not merged | Implementing-side default | It is how every other file layers |
+| D-51 | Readers: `[[readers]]` rows, definition files, and words `0x8320` `mod_reader_open`, `0x8321` `mod_reader_last` and `0x8322` `mod_reader_exists`, in the set only with manifest scripting on. `0x830A` being taken, the refused runs are `0x830B..=0x831F` and `0x8323..=0x83FF` | Owner instruction (brief `docs/terminal-and-note-modal.md` of 2026-12-01, question 1) | The brief's numbers, leaving `0x830B..=0x831F` for other pending requests |
+| D-52 | A `[[readers]]` row makes its layer scripted, so the words load and the `mod_stack` record names the layer | Owner instruction (question 2) | Replays compare the layers that define the readers |
+| D-53 | No entry runs a procedure of the opening script, and no reader opens from an object's use by PID | Owner instruction (questions 3 and 4) | The pushed result lets a script call its own procedure, with no re-entry rules; scripts open readers from `use_p_proc` |
+| D-54 | Until an amendment of SPEC-008 section 3.8, `copy_gvar` under `fallout1` sets the global only, with one diagnostic at launch | Owner instruction (question 5) | Fallout 1's holodisks are a fixed table |
+| D-55 | A 64 by 24 grid; text scale 1 or 2 (the shell's); SPEC-014's button sound `ib1p1xx1` on each choice and no other sound; script windows stay undrawn | Owner instruction (questions 6 to 9) | The brief's recommended answers |
+| D-56 | Required keys and defaults as section 2.6.2. Message ids are 0 or more where required and -1 or more where -1 means none. `style` is allowed on a terminal too, default `terminal`. A key an action does not read is allowed and checked by its own rule. `set_gvar` needs `gvar` 0 or more | Implementing-side default | The brief's examples show the defaults; its first entry example carries every key whatever its action |
+| D-57 | `header_lines` is 0 to 12, and the header takes at most 12 rows after wrapping. Entry ids follow the reader id rule | Implementing-side default | A blank row, nine entries and the footer must fit below the header |
+| D-58 | The lock screen's choices are the engine texts `[1] Use skill` and `[2] Leave`; the password screen shows `locked_text`, then `> ` and one `*` per byte | Implementing-side default | The brief gives the choices and the masking but no message ids for them. A later revision may add keys for translated labels |
+| D-59 | "Take a copy" shows as `[C]` at row 23 from column 0 on a document's last page; `C` or `c`, or a press on those three columns, takes it | Implementing-side default | The brief names the key and the page, not the place |
+| D-60 | A run of more than 64 bytes with no space is cut at column 64 and the rest continues on the next row | Implementing-side default | The brief's "cut" could also mean dropped; keeping the bytes loses no text and keeps a 64-byte word on one row |
+| D-61 | A terminal page puts its body below the header to row 21 and the page indicator on row 23 instead of the footer. Enter also turns a document's page on; Esc closes a document | Implementing-side default | The brief's vector A pins rows 0 to 3 only; Esc and Enter go back from a terminal page |
+| D-62 | Gates: lockout first (when `attempts_gvar` is set), then `unlocked_gvar` at 1 opens the menu, then the lock, then the password; `unlocked_gvar` becomes 1 after the last gate; reaching `attempts` during a session locks out at once; an absent password message matches nothing | Implementing-side default | The brief orders the password after the lock and says each unlocks; setting the global after the last gate keeps a lock-and-password terminal from skipping the password next time |
+| D-63 | "Another modal screen" is an open reader, an open message box, or an open game dialogue in the host | Implementing-side default | The shell's own screens stop the world, so no script runs a reader under them |
+| D-64 | Checks against the served files and the session's globals stop the launch with `mod registration: "<mod name>":` as D-45's do; manifest-only checks keep `mod_list:`. The global check is `WorldHost::check_readers`, called once the campaign is loaded, and session setup writes the same line as a diagnostic | Implementing-side default | The registry is built where the existing `mod registration` checks run; the variable count is known only at session start |
+| D-65 | A reader's global writes go straight to the campaign array under both profiles, with no `HOOK_SETGLOBALVAR` chain | Implementing-side default | They are data-named UI effects, not script words; SPEC-018 section 6.2 is about the engine's own writes |
+| D-66 | The page indicator's left half is its first `floor(w/2)` columns; `**END-PAGE**` at the start of a page makes no empty page | Implementing-side default | Odd widths need a rule; an empty page would show nothing |
+| D-67 | `mod_reader_open`'s failed operand pushes -1 (the brief's section 4 item 8), not section 7.2's int 0. `mod_reader_last` is cleared when a reader opens and set when it closes; a document leaves it `""` | Implementing-side default | -1 is the word's "did not open" result |
+| D-68 | A map teardown drops an open reader | Implementing-side default | Its program, if a map program, is freed with the map; the world does not advance while a reader is open, so this happens only when the shell itself ends the map |
+| D-69 | The reader words are in the set whenever manifest scripting is on, as every word of section 7 is, not only when some layer registers a reader | Implementing-side default, on the brief's section 2.1 ("so the words load") and the owner's instruction that they load as the other mod words do | `mod_reader_exists` exists to test for a reader another layer may not register; a session without scripted layers keeps its word set |
 
 ## 12. Clean-Room Verification Checklist
 
@@ -821,6 +1003,5 @@ Each decision is marked as an owner instruction or a Team A default.
 - [x] Revision 4: `cargo xtask clean-room-check` finds no source path and no 40-character hexadecimal string. Engine Rust code was read for this revision only to find where the table is used
 - [x] Revision 5: written by the implementing side from the owner's decisions and the engine it builds. Vectors W23 to W27 are the engine's `mod_art_fid` test. No source path and no 40-character hexadecimal string was added
 - [x] Revision 6: written by the implementing side from the owner's brief and the engine it builds. Vectors D1 to D13 are the engine's tests, on synthetic data. No source path and no 40-character hexadecimal string
+- [x] Revision 7: written by the implementing side from the owner's brief `docs/terminal-and-note-modal.md` and the engine it builds. Vectors R1 to R14 are the engine's tests, on synthetic data. No source path and no 40-character hexadecimal string
 - [ ] The research linter was not run: Team A has no access to it
-**Talking heads and layer audio (added with SPEC-010 Revision 2).** A talking-head index resolves through the resolved `heads` list: the served `art/heads/heads.lst` first (base data, or a layer that replaces it whole), then a layer's registered `[[art]]` row of category `heads` at that index, whose `file` is the head's stem. A row that no list or registration supplies, including an empty gap row, is a missing head as before (SPEC-006 section 3.11 safe rule). `[Must-match]` for rows of the served list. A registered `heads` row carries no fidget counts, so its head has none: the counts are 0 for every mood, with no probing of fidget files; the session-start draw and the idle-wait draws are made as SPEC-006 section 3.11 gives for a count of 0, and the head shows only its speech frames, with that section's safe-rule diagnostic (SPEC-010 Decision D-29). `[Safe rule]` A layer may ship a head's speech as `.acm` or Ogg Vorbis `.ogg` files beside its `.LIP` files; which file a request reads is SPEC-010 section 6.13.
-

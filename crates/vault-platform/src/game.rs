@@ -178,6 +178,8 @@ pub struct Game {
     /// SPEC-022 the session's world-canvas renderer, shared by every world
     /// (the reference path unless `--render-path` names another).
     pub renderer: crate::map_preview::SharedRenderer,
+    /// `reader_text_scale` (1 or 2) for every world.
+    pub reader_text_scale: u8,
     sounds: crate::map_preview::SoundBank,
     finished: bool,
     /// SPEC-014 §3.2 a fade outside the world, and the six-bit levels shown
@@ -309,6 +311,7 @@ impl Game {
             game_speed: Default::default(),
             mod_export: None,
             renderer: Default::default(),
+            reader_text_scale: 1,
             sounds: Default::default(),
             finished: false,
             fade: None,
@@ -699,10 +702,18 @@ impl Game {
             debug_session: self.debug_keys,
             renderer: self.renderer.clone(),
             sfall_files: self.sfall_files.clone(),
+            reader_text_scale: self.reader_text_scale,
         }
         .apply(&mut world, |_| {});
         world.init_game_speed(self.game_speed);
         Ok(world)
+    }
+    /// The reader's text scale for this world and the next ones.
+    pub fn set_reader_text_scale(&mut self, scale: u8) {
+        self.reader_text_scale = scale;
+        if let Some(world) = self.world() {
+            world.set_reader_text_scale(scale);
+        }
     }
     /// The game speed for this world and the next ones.
     pub fn set_game_speed(&mut self, speed: crate::enhanced::GameSpeed) {

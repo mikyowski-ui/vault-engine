@@ -547,6 +547,8 @@ pub(crate) struct WorldOptions {
     pub renderer: crate::map_preview::SharedRenderer,
     /// SPEC-024b §4.5 the writable folder of a session in sfall mode.
     pub sfall_files: Option<PathBuf>,
+    /// `reader_text_scale` (1 or 2).
+    pub reader_text_scale: u8,
 }
 
 impl WorldOptions {
@@ -565,6 +567,7 @@ impl WorldOptions {
         world.profile_name = self.profile_name;
         world.debug_session = self.debug_session;
         world.set_scene_renderer(self.renderer);
+        world.set_reader_text_scale(self.reader_text_scale);
         if let Some(root) = self.sfall_files {
             world.host.set_sfall_ini_files(Box::new(FolderIni { root }));
         }

@@ -311,7 +311,10 @@ impl MapPreview {
             return None;
         }
         self.pointer_moved_in(point, world);
-        if self.host.world.dialogue.open || !matches!(self.screen, Screen::Map) {
+        if self.host.world.dialogue.open
+            || !matches!(self.screen, Screen::Map)
+            || self.reader_open()
+        {
             return None;
         }
         let hover = self.pointer_view().hover(point);

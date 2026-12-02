@@ -1669,6 +1669,10 @@ impl MapPreview {
     /// What the unlocked view shows behind and around the current screen
     /// (see [`Backdrop`]).
     pub(crate) fn backdrop(&self) -> Backdrop {
+        // The reader is a full-screen window, framed as the Pip-Boy is.
+        if self.reader_open() {
+            return Backdrop::Bezel;
+        }
         match &self.screen {
             Screen::Map if self.host.world.dialogue.open => Backdrop::Dimmed {
                 bar: false,

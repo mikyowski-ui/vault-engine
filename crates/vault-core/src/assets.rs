@@ -201,6 +201,16 @@ pub trait WorldAssets {
     fn dialogue_catalog(&self, _list: i32) -> Option<MsgCatalog> {
         None
     }
+    /// SPEC-024a Revision 7: the reader an enabled layer registers as `id`
+    /// (exact bytes), parsed and checked when the session was built; none
+    /// without reader rows.
+    fn reader(&self, _id: &str) -> Option<crate::ui::reader::RegisteredReader> {
+        None
+    }
+    /// The registered reader ids, ascending by bytes.
+    fn reader_ids(&self) -> Vec<String> {
+        Vec::new()
+    }
 }
 /// Decoded frames kept at once; past it the frame cache starts over (the
 /// frames callers hold stay valid).
@@ -288,6 +298,9 @@ pub struct VfsWorldAssets {
     /// Whether the art lists' diagnostics were handed out
     /// ([`Self::take_art_diagnostics`]).
     art_noted: std::cell::Cell<bool>,
+    /// SPEC-024a Revision 7: the `[[readers]]` definitions, parsed and
+    /// checked at launch, by id.
+    readers: BTreeMap<String, crate::ui::reader::RegisteredReader>,
 }
 impl VfsWorldAssets {
     pub fn new(vfs: Arc<dyn Vfs>, language: &str) -> Result<Self, WorldError> {
@@ -325,6 +338,7 @@ impl VfsWorldAssets {
             mod_scripts: RefCell::new(BTreeMap::new()),
             tile_remaps: BTreeMap::new(),
             art_noted: std::cell::Cell::new(false),
+            readers: BTreeMap::new(),
         }
         .with_registry()
     }
@@ -355,6 +369,7 @@ impl VfsWorldAssets {
         self.registry = registry;
         self.check_protos()?;
         self.check_tile_remaps()?;
+        self.check_readers()?;
         if !self.registry.art.is_empty() {
             self.art_catalog()?;
         }
@@ -466,6 +481,50 @@ impl VfsWorldAssets {
             parsed.insert(map.clone(), remap);
         }
         self.tile_remaps = parsed;
+        Ok(())
+    }
+    /// SPEC-024a Revision 7 (brief §4 items 1 to 5 against the served
+    /// files): each `[[readers]]` row names a file the VFS serves, which
+    /// parses as a reader definition. The definitions are kept for
+    /// [`WorldAssets::reader`].
+    fn check_readers(&mut self) -> Result<(), WorldError> {
+        let mut readers = BTreeMap::new();
+        for (id, row) in &self.registry.readers {
+            let owns = |manifest: &ModManifest| manifest.readers.contains(row);
+            if !self.exists(&row.file) {
+                return Err(self.registration_error(
+                    owns,
+                    format!("[[readers]] {id}: {} is not served", row.file),
+                ));
+            }
+            let definition = self
+                .read(&row.file)
+                .and_then(|bytes| {
+                    String::from_utf8(bytes)
+                        .map_err(|_| WorldError::Invalid("not UTF-8 text".into()))
+                })
+                .and_then(|text| {
+                    vault_formats::reader::ReaderDefinition::parse(&text)
+                        .map_err(|error| WorldError::Invalid(error.to_string()))
+                })
+                .map_err(|error| {
+                    self.registration_error(
+                        owns,
+                        format!("[[readers]] {id}: {}: {error}", row.file),
+                    )
+                })?;
+            let owner = self.row_owner(owns);
+            readers.insert(
+                id.clone(),
+                crate::ui::reader::RegisteredReader {
+                    id: id.clone(),
+                    owner,
+                    file: row.file.clone(),
+                    definition: Arc::new(definition),
+                },
+            );
+        }
+        self.readers = readers;
         Ok(())
     }
     /// SPEC-007 §2.1.2: the tile remap a mod layer registers for map
@@ -890,6 +949,12 @@ impl VfsWorldAssets {
     }
 }
 impl WorldAssets for VfsWorldAssets {
+    fn reader(&self, id: &str) -> Option<crate::ui::reader::RegisteredReader> {
+        self.readers.get(id).cloned()
+    }
+    fn reader_ids(&self) -> Vec<String> {
+        self.readers.keys().cloned().collect()
+    }
     fn take_diagnostics(&self) -> Vec<String> {
         std::mem::take(&mut *self.diagnostics.borrow_mut())
     }

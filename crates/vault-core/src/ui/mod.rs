@@ -101,6 +101,16 @@
 //! draw. An automap elevation view's `area` is the index into the sorted
 //! area list.
 //!
+//! **Reader** ([`reader::ReaderState`], SPEC-024a Revision 7). A mod's
+//! document or terminal, opened by a script's `mod_reader_open`; the host
+//! holds the open one (`WorldHost::open_reader`). Draw `grid` (64 by 24
+//! bytes) in its `style`, highlight `selected_row()`, and send keys and
+//! pointer presses (mapped to grid cells) as [`reader::ReaderKey`]s to
+//! `WorldHost::reader_input`, which returns a [`reader::ReaderOutcome`]:
+//! `sound()` plays [`reader::READER_SOUND`], and `Closed` means the reader
+//! is gone and its program has its result. `reader::open` and
+//! `reader::input` are the pure state machine.
+//!
 //! **Dialogue panel, Review and Ask About** ([`talk::Panel`],
 //! [`talk::ReviewWindow`], [`talk::AskAboutWindow`]). The panel's
 //! `press` / `release` return the [`talk::PanelControl`] to act on
@@ -220,6 +230,7 @@ pub mod flow;
 pub mod inventory;
 pub mod options;
 pub mod pipboy;
+pub mod reader;
 pub mod saveload;
 pub mod sheet;
 pub mod skilldex;

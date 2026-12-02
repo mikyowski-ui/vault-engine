@@ -580,6 +580,11 @@ pub struct Config {
     /// `docs/prerendered-backdrop-cutaway.md` §3.10). It changes no output,
     /// so a replay ignores it like every setting.
     pub backdrop_cache_mib: Option<u32>,
+    /// `reader_text_scale`: the document and terminal reader's glyph scale,
+    /// 1 or 2 (default 1; `docs/terminal-and-note-modal.md` §3.2 item 3).
+    /// Each glyph is drawn at that scale where the frame has room; the
+    /// grid and the pagination never change.
+    pub reader_text_scale: Option<u8>,
     /// The active scope's `sfall` (SPEC-024b §3.1), like [`Self::mod_list`].
     pub sfall: Option<bool>,
     /// SPEC-020 §2.4: the edition a player last chose, kept as written, so
@@ -1116,6 +1121,23 @@ impl Config {
                         .ok_or_else(|| format!("{expects}, not {mib}"))?,
                 );
             }
+            "reader_text_scale" => {
+                let range = crate::map_preview::reader::TEXT_SCALES;
+                let expects = format!(
+                    "`reader_text_scale` is a whole number from {} to {}",
+                    range.start(),
+                    range.end()
+                );
+                let Value::Integer(scale) = value else {
+                    return Err(expects);
+                };
+                self.reader_text_scale = Some(
+                    u8::try_from(scale)
+                        .ok()
+                        .filter(|scale| range.contains(scale))
+                        .ok_or_else(|| format!("{expects}, not {scale}"))?,
+                );
+            }
             "last_played" => match value {
                 Value::String(text) => self.last_played = Some(text),
                 other => self.unknown.push((key.to_owned(), other)),
@@ -1271,6 +1293,9 @@ impl Config {
         }
         if let Some(mib) = self.backdrop_cache_mib {
             line("backdrop_cache_mib", mib.to_string());
+        }
+        if let Some(scale) = self.reader_text_scale {
+            line("reader_text_scale", scale.to_string());
         }
         if let Some(text) = &self.last_played {
             line("last_played", quote(text));
@@ -2010,7 +2035,7 @@ impl SettingsLines {
     }
 }
 
-const KNOWN: [&str; 25] = [
+const KNOWN: [&str; 26] = [
     "master_dat",
     "critter_dat",
     "data_root",
@@ -2033,6 +2058,7 @@ const KNOWN: [&str; 25] = [
     "camera_recenter_margin",
     "render_path",
     "backdrop_cache_mib",
+    "reader_text_scale",
     "load_order",
     "last_played",
     "hotkey_hints",
@@ -2975,6 +3001,45 @@ future_float = 5e-1
             let error = Config::parse(&format!("audio = true\n{text}")).unwrap_err();
             assert_eq!(error.line, 2, "{text}");
             assert!(error.to_string().contains(message), "{text}: {error}");
+        }
+    }
+
+    /// `reader_text_scale` (`docs/terminal-and-note-modal.md` §3.2 item
+    /// 3): 1 or 2 parses and survives a rewrite, a file without one gets
+    /// none, and anything else names its line, as the neighbouring whole
+    /// numbers do.
+    #[test]
+    fn the_reader_text_scale_parses_round_trips_and_names_bad_values() {
+        assert_eq!(Config::default().reader_text_scale, None);
+        for scale in [1, 2] {
+            let text = format!("reader_text_scale = {scale}");
+            let config = Config::parse(&text).unwrap();
+            assert_eq!(config.reader_text_scale, Some(scale), "{text}");
+            assert!(config.unknown.is_empty());
+            let written = config.to_toml().unwrap();
+            assert!(
+                written.contains(&format!("reader_text_scale = {scale}\n")),
+                "{written}"
+            );
+            assert_eq!(Config::parse(&written).unwrap(), config);
+        }
+        let written = Config::parse("audio = true\n").unwrap().to_toml().unwrap();
+        assert!(!written.contains("reader_text_scale"), "{written}");
+        for text in [
+            "reader_text_scale = 0",
+            "reader_text_scale = 3",
+            "reader_text_scale = -1",
+            "reader_text_scale = 1.5",
+            "reader_text_scale = \"2\"",
+        ] {
+            let error = Config::parse(&format!("audio = true\n{text}")).unwrap_err();
+            assert_eq!(error.line, 2, "{text}");
+            assert!(
+                error
+                    .to_string()
+                    .contains("`reader_text_scale` is a whole number from 1 to 2"),
+                "{text}: {error}"
+            );
         }
     }
 

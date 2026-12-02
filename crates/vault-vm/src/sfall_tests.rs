@@ -829,3 +829,72 @@ fn the_step_budget_scales_with_the_code_between_its_limits() {
     let table = Table::new(WordSet::FALLOUT1);
     assert!(analyse(&long, &table)[0].findings.is_empty());
 }
+
+/// SPEC-024a Revision 7: the reader words `0x8320..=0x8322` load only with
+/// manifest scripting on; `0x830B..=0x831F` and `0x8323..=0x83FF` stay
+/// refused at load in every session; and their rows follow `mod-words.tsv`.
+#[test]
+fn spec024a_reader_words_load_only_with_manifest_scripting() {
+    use crate::extensions::{MOD_WORDS, READER_WORDS};
+    use vault_fixtures::state::program;
+    let load = |word: u16, set: &WordSet| {
+        let mut bytes = program(&[], &[(b"body", word.to_be_bytes().to_vec())]);
+        bytes.extend(0x8000u16.to_be_bytes());
+        IntProgram::parse_in(&bytes, set, false).is_ok()
+    };
+    let sets = [
+        WordSet::FALLOUT1,
+        WordSet::FALLOUT2,
+        WordSet::FALLOUT2_SFALL,
+    ];
+    for set in &sets {
+        let on = set.clone().with_mods(true);
+        for word in READER_WORDS {
+            assert!(load(word, &on), "{word:#06x} with mods");
+            assert!(!load(word, set), "{word:#06x} without mods");
+        }
+        for word in [0x830b, 0x8310, 0x831f, 0x8323, 0x8330, 0x83ff] {
+            assert!(!load(word, &on), "{word:#06x} is refused");
+        }
+    }
+    let defined: Vec<u16> = MOD_WORDS.iter().collect();
+    assert_eq!(defined.len(), 14);
+    assert_eq!(defined[10..], [0x830a, 0x8320, 0x8321, 0x8322]);
+    assert!(!MOD_WORDS.contains(&0x830b) && !MOD_WORDS.contains(&0x8323));
+    // The rows: operand classes in call order, pops, the push and its class.
+    let open = mod_row(0x8320).unwrap();
+    assert_eq!(
+        (open.name, open.pops, open.push, open.args, open.ret),
+        (
+            "mod_reader_open",
+            Some(2),
+            true,
+            &[Class::S, Class::O][..],
+            Some(Class::I)
+        )
+    );
+    let last = mod_row(0x8321).unwrap();
+    assert_eq!(
+        (last.name, last.pops, last.push, last.ret),
+        ("mod_reader_last", Some(0), true, Some(Class::S))
+    );
+    let exists = mod_row(0x8322).unwrap();
+    assert_eq!(
+        (exists.name, exists.pops, exists.args, exists.ret),
+        (
+            "mod_reader_exists",
+            Some(1),
+            &[Class::S][..],
+            Some(Class::I)
+        )
+    );
+    // The stack model counts them as the table says.
+    let table = Table::new(WordSet::FALLOUT2.with_mods(true));
+    for (word, pops) in [(0x8320, 2), (0x8321, 0), (0x8322, 1)] {
+        let row = table.row(word).unwrap();
+        assert_eq!(row.operands.len(), pops, "{word:#06x}");
+        assert_eq!(row.push, crate::extensions::PushKind::Value, "{word:#06x}");
+    }
+    assert!(table.row(0x8323).is_none());
+    assert!(opcode_in(&WordSet::FALLOUT2, 0x8320).is_none());
+}

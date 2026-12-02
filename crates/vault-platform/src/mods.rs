@@ -204,8 +204,8 @@ pub fn manifest_layers(dirs: &[PathBuf]) -> Result<Vec<ManifestLayer>, String> {
 
 /// The layer files `manifest`'s extended-art rows name, as layer paths:
 /// each `[[art]]` file under `art/<category>/`, each `[[protos]]` file
-/// under `proto/<category>/`, and each `[[tile_remap]]` map under `maps/`
-/// and its sidecar.
+/// under `proto/<category>/`, each `[[tile_remap]]` map under `maps/`
+/// and its sidecar, and (SPEC-024a §2.6.3 item 3) each `[[readers]]` file.
 fn layer_files(manifest: &ModManifest) -> Vec<String> {
     let art = manifest.art.iter().map(|row| {
         let directory = vault_formats::fid::ART_DIRECTORIES
@@ -225,12 +225,13 @@ fn layer_files(manifest: &ModManifest) -> Vec<String> {
         .tile_remaps
         .iter()
         .flat_map(|row| [format!("maps/{}", row.map), row.file.clone()]);
-    art.chain(protos).chain(remaps).collect()
+    let readers = manifest.readers.iter().map(|row| row.file.clone());
+    art.chain(protos).chain(remaps).chain(readers).collect()
 }
 
 /// What `manifest`'s extended-art rows register, as a conflict names it:
-/// each art row and prototype entry by category and index, and each
-/// remapped map.
+/// each art row and prototype entry by category and index, each remapped
+/// map, and (SPEC-024a §2.6.3 item 2) each reader id.
 fn registered_rows(manifest: &ModManifest) -> Vec<String> {
     let art = manifest.art.iter().map(|row| {
         let directory = vault_formats::fid::ART_DIRECTORIES
@@ -250,7 +251,11 @@ fn registered_rows(manifest: &ModManifest) -> Vec<String> {
         .tile_remaps
         .iter()
         .map(|row| format!("a tile remap of map {}", row.map.to_ascii_lowercase()));
-    art.chain(protos).chain(remaps).collect()
+    let readers = manifest
+        .readers
+        .iter()
+        .map(|row| format!("reader \"{}\"", row.id));
+    art.chain(protos).chain(remaps).chain(readers).collect()
 }
 
 /// The scripts `manifest`'s rows name, lowercased.
@@ -577,10 +582,33 @@ pub fn write_setup(
     manifest.art = setup.art.into_values().collect();
     manifest.protos = setup.protos.into_values().collect();
     manifest.tile_remaps = setup.tile_remaps.into_values().collect();
+    manifest.readers = setup.readers.into_values().collect();
+    // SPEC-024a §2.1: a `[[readers]]` row makes the layer scripted, which
+    // needs an `id` and the word API; the folder name gives the id.
+    if !manifest.readers.is_empty() {
+        if manifest.id.is_none() {
+            manifest.id = Some(export_id(&manifest.name));
+        }
+        manifest.api.get_or_insert(mod_manifest::MOD_API);
+    }
     let files: Vec<(String, Vec<u8>)> = setup.files.into_iter().collect();
     mod_manifest::write_mod_folder(output, &manifest, &files)
         .map_err(|error| format!("{}: {error}", output.display()))?;
     Ok(files.len())
+}
+
+/// A manifest `id` (`[a-z0-9_-]`, 1 to 32 bytes) from an export's name:
+/// lowercased, with any other byte as `-`.
+fn export_id(name: &str) -> String {
+    let id: String = name
+        .bytes()
+        .take(32)
+        .map(|byte| match byte.to_ascii_lowercase() {
+            byte @ (b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-') => char::from(byte),
+            _ => '-',
+        })
+        .collect();
+    if id.is_empty() { "export".into() } else { id }
 }
 
 /// The first free folder `root/<slug>`, `root/<slug>-2`, ... (an export
@@ -1118,6 +1146,45 @@ mod tests {
         assert_eq!(written.art, [art]);
         assert_eq!(written.protos, [proto]);
         assert_eq!(written.tile_remaps, [remap]);
+    }
+
+    /// The export carries the setup's `[[readers]]` rows, which make its
+    /// manifest scripted: it gains an `id` from its name and the word API.
+    #[test]
+    fn an_export_keeps_the_reader_rows_and_is_scripted() {
+        use vault_formats::mod_manifest::ReaderRegistration;
+        let row = ReaderRegistration {
+            id: "cell_console".into(),
+            file: "data/readers/cell_console.toml".into(),
+        };
+        let mut setup = Setup::default();
+        setup.readers.insert(row.id.clone(), row.clone());
+        setup.files.insert(
+            row.file.clone(),
+            vault_fixtures::reader::TERMINAL_TOML.as_bytes().to_vec(),
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let output = dir.path().join("export");
+        let name = ModManifest {
+            name: "Cell.Block".into(),
+            ..ModManifest::default()
+        };
+        write_setup(&output, name, setup).unwrap();
+        let written = read_manifest(&output).unwrap().unwrap();
+        assert_eq!(written.readers, [row]);
+        assert_eq!(written.id.as_deref(), Some("cell-block"));
+        assert_eq!(written.api, Some(mod_manifest::MOD_API));
+        assert!(written.scripted());
+        assert_eq!(export_id(""), "export");
+        // Without readers the manifest stays unscripted, as before.
+        let output = dir.path().join("plain");
+        let name = ModManifest {
+            name: "plain".into(),
+            ..ModManifest::default()
+        };
+        write_setup(&output, name, Setup::default()).unwrap();
+        let written = read_manifest(&output).unwrap().unwrap();
+        assert_eq!((written.id, written.api), (None, None));
     }
 
     /// §2.3's text of each type of setting.

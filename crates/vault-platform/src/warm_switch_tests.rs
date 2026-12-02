@@ -214,7 +214,10 @@ fn spec020_a_cancelled_selector_changes_nothing() {
     shell.stop_session(selector(Fallout1));
     // Nothing a shell does while open reaches the log.
     shell.record(InputCommand::Tick { now_ms: 32 });
-    shell.record(InputCommand::Scaling { aspect_fit: true });
+    shell.record(InputCommand::Scaling {
+        aspect_fit: true,
+        reader_text_scale: None,
+    });
     assert_eq!(written.text(), log, "no record");
     std::thread::sleep(Duration::from_millis(60));
     let stopped = shell.resume_session().unwrap();

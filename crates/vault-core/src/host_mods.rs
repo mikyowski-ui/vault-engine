@@ -295,6 +295,7 @@ impl<A: WorldAssets> WorldHost<A> {
                 }
             }
         }
+        self.reader_setup();
     }
     /// One program instance of `file`, owned by `scripted`, bound to its
     /// rows before its `start` runs. A refused script leaves them unbound
@@ -339,6 +340,11 @@ impl<A: WorldAssets> WorldHost<A> {
         }
         let result = match self.operands(vm, row.name, row.args, &operands) {
             Some(args) => self.mod_effect(vm, row, &args),
+            // Revision 7: `mod_reader_open`'s default push is -1.
+            None if row.id == crate::host_reader::MOD_READER_OPEN => {
+                self.sfall_failed(row);
+                Some(SfallValue::Int(-1))
+            }
             None => self.sfall_failed(row),
         };
         match result {
@@ -348,7 +354,7 @@ impl<A: WorldAssets> WorldHost<A> {
     }
     fn mod_effect(
         &mut self,
-        vm: &Vm,
+        vm: &mut Vm,
         row: &'static SfallRow,
         args: &[SfallValue],
     ) -> Option<SfallValue> {
@@ -392,6 +398,8 @@ impl<A: WorldAssets> WorldHost<A> {
                     .and_then(|(category, row)| self.assets.art_fid(category, row));
                 Some(SfallValue::Int(fid.map_or(-1, |fid| fid as i32)))
             }
+            // Revision 7: the reader words.
+            0x8320..=0x8322 => self.reader_word(vm, row.id, args),
             _ => None,
         }
     }

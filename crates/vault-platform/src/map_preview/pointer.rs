@@ -326,6 +326,7 @@ impl MapPreview {
             && self.dialog.is_none()
             && self.hud.timer.is_none()
             && self.hud.called.is_none()
+            && !self.reader_open()
     }
     /// The item a window's drag holds, drawn as the cursor.
     fn dragged_item(&self) -> Option<ObjectRef> {
@@ -1113,7 +1114,7 @@ impl MapPreview {
         };
         // The Set Timer window shows the arrow over any window, and the
         // called-shot window over the map (SPEC-014 §3.38).
-        if self.hud.timer.is_some() || self.hud.called.is_some() {
+        if self.hud.timer.is_some() || self.hud.called.is_some() || self.reader_open() {
             painter.cursor(image, cursor::ARROW.art, at);
             return;
         }

@@ -92,6 +92,14 @@ impl MapPreview {
             }
             return true;
         }
+        // An open reader acts on presses; their releases are swallowed, so
+        // nothing below it acts.
+        if self.reader_open() {
+            if !right {
+                self.drop_presses();
+            }
+            return true;
+        }
         // A press on the touch UI's pill bar acts on its release.
         if !right && self.touch_bar_held() {
             return self.touch_bar_release(point);
@@ -151,6 +159,11 @@ impl MapPreview {
     /// Timer and called-shot windows, a dialog box, the debug overlay),
     /// without the cursor.
     pub(super) fn screen_image(&mut self) -> AppResult<IndexedImage> {
+        // An open reader is a full-screen modal window over any screen.
+        if let Some(mut image) = self.reader_image()? {
+            self.draw_overlays(&mut image);
+            return Ok(image);
+        }
         let mut image = match &self.screen {
             Screen::Map => self.map_image(),
             Screen::Skilldex(_) => self.skilldex_image(),
@@ -208,6 +221,7 @@ impl MapPreview {
         if crate::input::is_modifier(key) {
             let modal = matches!(self.screen, Screen::Movie(_))
                 || self.dialog.is_some()
+                || self.reader_open()
                 || self.hud.timer.is_some()
                 || self.hud.called.is_some();
             if !modal && (self.keyboard_locked() || self.bar_blocks()) {
@@ -215,6 +229,12 @@ impl MapPreview {
                 self.hold_key(hud::HeldKey::Press(key, modifiers));
             }
             return false;
+        }
+        // Brief `docs/terminal-and-note-modal.md` §3.3: an open reader is
+        // modal over every screen and takes every key, so the game's own
+        // hotkeys do nothing while it is open.
+        if self.reader_key(key) {
+            return true;
         }
         if self.movie_key() || self.dialog_key(key) || self.timer_key(key) || self.called_key(key) {
             return true;
@@ -437,6 +457,11 @@ impl MapPreview {
         if self.host.debug_vm.is_some() {
             return true;
         }
+        // An open reader takes every press: a left press on a grid cell, a
+        // right press as Esc (brief §3.3 item 2).
+        if self.reader_click(point, right) {
+            return true;
+        }
         // The dialog box and the Set Timer window take the left button
         // only: a right click presses none of their buttons (which would
         // leave a held button with no release), and is swallowed.
@@ -611,6 +636,9 @@ impl MapPreview {
             // screen: world travel, encounters, the map and the windows
             // below it wait; audio, fades and the cursor below keep running.
             _ if self.dialog.is_some() => Ok(false),
+            // Brief §3.4 item 1: an open reader holds the world as a
+            // message box does: no script, game time or combat turn runs.
+            _ if self.reader_open() => Ok(false),
             // A counter roll or an open action menu pauses the world.
             _ if self.bar_blocks() => Ok(false),
             Screen::Map if self.pointer.menu.is_some() || self.timer_open() => Ok(false),

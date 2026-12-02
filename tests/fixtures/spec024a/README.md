@@ -23,7 +23,11 @@ Text formats: TSV files have one header row. A `-` means "not used".
 - `mod-words.tsv`: the words of section 7.3, with the `pops` and `push` columns
   the stack model reads and the operand classes of SPEC-024b section 4.1. Revision 5
   (written by the implementing side on the owner's decisions of 2026-11-27) adds
-  the eleventh row, `0x830A` `mod_art_fid`.
+  the eleventh row, `0x830A` `mod_art_fid`. Revision 7 (implementing side, on the
+  owner's brief of 2026-12-01) adds the rows `0x8320` to `0x8322`, the reader words.
+- `reader.rs` (Revision 7): the synthetic reader data of section 9.7, compiled as
+  `vault_fixtures::reader`: the two message files, a terminal and a document
+  definition, a manifest builder and a small opening script.
 - `hook-points.tsv` is now `oracle/SPEC-024/hook-points.tsv`, because `vault-formats`
   compiles it in and a crate should not read a test directory. Team A wrote it the
   same way as the files here, and its bytes did not change in the move. It is the
