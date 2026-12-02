@@ -191,16 +191,34 @@ and fuzz seeds are synthetic.
 | SPEC-017 | 7 | `metarule3` rule 107 with an extended identifier (section 5.2) | 52 |
 
 Engine Wave 2A.5, of 2026-11-27, revised SPEC-022 again the same way. Its brief was
-two items the owner gave in the session; the file it names,
-`docs/backdrop-click-picking.md`, was not in the repository, so the session text is the
-record.
+two items the owner gave in the session. The owner delivered the written briefs
+afterwards, on 2026-12-01: `docs/backdrop-click-picking.md` and
+`docs/backdrop-underfloor-plane.md`. Both were checked against revision 6 as built and
+agree with it, and each brief's open questions took its recommended answer.
 
 | Spec | Revision | What it records | Decisions |
 | --- | --- | --- | --- |
 | SPEC-022 | 6 | The under-floor colour plane, plane bit 3 of `.bkd` and `.bkc` (section 3.17.10), and picking through a faded backdrop pixel (section 3.17.7) | D-59 to D-63 |
 
-A later research-vault revision of any of these specs supersedes these changes, as it
-does Team A's.
+Engine Wave 2B-1, of 2026-12-01, was built the same way, from the owner's brief
+`docs/manifest-script-dialogue-msg.md`, taking its default answers to both open
+questions. Its tests use synthetic layers, programs and message files only.
+
+| Spec | Revision | What it records | Decisions |
+| --- | --- | --- | --- |
+| SPEC-024a | 6 | A script row registered by a manifest's `[[scripts]]` table finds its dialogue message file as a `scripts.lst` row does (section 2.5, vectors D1 to D13 in section 9.6) | D-46 to D-50 |
+
+**Which text is canonical (owner instruction, 2026-12-01).** Since the Team A/B split
+ended on 2026-11-01, the specs in `specs/approved/` of this repository are the canonical
+ones. A research-vault revision no longer supersedes them by arriving: it replaces a
+spec here only when the owner explicitly says so and it is ingested under the rule in
+`CLAUDE.md`. The sentences above that say a later research-vault revision supersedes
+Team A's or the coordinator's changes describe the process before that date.
+
+**`mod_art_fid` is `0x830A` (owner approval, 2026-12-01).** The implementing side
+picked the number in Wave 2A, where the brief left it to the owner. The owner has now
+confirmed it: it is contiguous with `0x8300..=0x8309` in SPEC-024a section 7.1. It is
+no longer provisional, and mod tools may emit it.
 
 ## Research hand-off: SPEC-024b
 

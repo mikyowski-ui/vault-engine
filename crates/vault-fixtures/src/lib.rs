@@ -21,6 +21,8 @@ pub mod fallout2;
 pub mod formats;
 #[path = "../../../tests/fixtures/gallery/support.rs"]
 pub mod gallery;
+#[path = "../../../tests/fixtures/spec024a/dialogue.rs"]
+pub mod manifest_dialogue;
 #[path = "../../../tests/fixtures/movie/support.rs"]
 pub mod movie;
 #[path = "../../../tests/fixtures/sound/support.rs"]

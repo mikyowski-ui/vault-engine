@@ -1130,7 +1130,11 @@ file = "data/mymod/towns.patch.txt"
 
 - **Scripts.** A row the base `scripts.lst` lacks resolves to the
   registered file and local count. Registering a row the list already has
-  is refused at load.
+  is refused at load. The row's dialogue lines come from
+  `text/<language>/dialog/<name>.msg`, as for a `scripts.lst` row: row 4096
+  is message list 4097, and `camdemo.int` reads `camdemo.msg`. The highest
+  layer that has the file serves all of it. A missing file reads `Error`
+  and logs one line (SPEC-024a section 2.5).
 - **Maps.** `load_map` first matches `map.msg` 0-65 exactly as SPEC-008
   §3.10 says. A name that matches nothing is then compared with the
   registered file names, uppercased. A loaded map whose header name §3.10

@@ -225,6 +225,20 @@ fn bound_missing<K: Ord, V>(cache: &mut BTreeMap<K, Option<V>>) {
     }
 }
 
+/// A script row as [`VfsWorldAssets::script_row`] resolves it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ScriptRow {
+    /// The program's file name under `scripts/` (a `scripts.lst` name ends
+    /// in `.int`; a registered one is lowercase), or `None` when neither
+    /// source names one.
+    pub file: Option<Vec<u8>>,
+    /// Whether `file` is a mod layer's registered row's: no `scripts.lst`
+    /// row names a file at this index.
+    pub registered: bool,
+    /// The local-variable count, or `None` when neither source gives one.
+    pub local_vars: Option<usize>,
+}
+
 /// Resources over a VFS. Every decoded resource (prototypes, lists, message
 /// catalogs, frames and palettes) is cached by identifier or path, failures
 /// included, so each file is read and decoded at most once per session
@@ -247,6 +261,9 @@ pub struct VfsWorldAssets {
     /// Load problems not yet taken (`take_diagnostics`), at most
     /// `FAILURE_CACHE_LIMIT`.
     diagnostics: RefCell<Vec<String>>,
+    /// The message files of registered script rows already diagnosed as
+    /// missing or unreadable (at most one path per registered row).
+    noted_dialogue: RefCell<BTreeSet<String>>,
     /// Scripts parse with the enhanced opcode range accepted (the
     /// Enhanced preset); off, scripts parse under plain SPEC-004.
     enhanced_scripts: std::cell::Cell<bool>,
@@ -298,6 +315,7 @@ impl VfsWorldAssets {
             art: RefCell::new(None),
             fonts: RefCell::new(None),
             diagnostics: RefCell::new(Vec::new()),
+            noted_dialogue: RefCell::new(BTreeSet::new()),
             enhanced_scripts: std::cell::Cell::new(false),
             sfall_scripts: std::cell::Cell::new(false),
             manifest_scripts: std::cell::Cell::new(false),
@@ -727,16 +745,70 @@ impl VfsWorldAssets {
         }
         self.messages.borrow().get(path)?.as_ref()?.get(id).cloned()
     }
+    /// SPEC-024a §2.1 script row `index`, the one resolver behind
+    /// [`WorldAssets::program`], [`WorldAssets::local_count`] and the
+    /// per-script message lists: the `scripts/scripts.lst` row first, the
+    /// row a mod layer's `[[scripts]]` table registers second, field by
+    /// field (the list row's file name, else the registered `file`; the
+    /// list row's `local_vars` when it is 0 to 1,000,000, else the
+    /// registered count). A negative index is an error, and so is a
+    /// `scripts.lst` that cannot be read (its error). Setup refuses a
+    /// registration of an index the list has, so in practice a row comes
+    /// from one source.
+    pub fn script_row(&self, index: i32) -> Result<ScriptRow, WorldError> {
+        if index < 0 {
+            return Err(WorldError::Invalid("negative script-file index".into()));
+        }
+        let list = self.list("scripts/scripts.lst", LstKind::Script)?;
+        let base = list.script_id(index as u32);
+        let registered = self.registry.scripts.get(&(index as u32));
+        let file = base.and_then(|entry| entry.name.clone());
+        Ok(ScriptRow {
+            registered: file.is_none() && registered.is_some(),
+            file: file.or_else(|| registered.map(|script| script.file.clone().into_bytes())),
+            local_vars: base
+                .and_then(|entry| entry.local_vars)
+                .filter(|count| *count >= 0 && *count <= 1_000_000)
+                .map(|count| count as usize)
+                .or_else(|| registered.map(|script| script.local_vars as usize)),
+        })
+    }
     /// The per-script catalog `text/<language>/dialog/<script>.msg` of
-    /// one-based message list `list` (a `scripts.lst` row).
-    fn dialogue_path(&self, list: i32) -> Option<String> {
+    /// one-based message list `list`, the message file of script row
+    /// `list - 1` ([`Self::script_row`]: a `scripts.lst` row or a mod
+    /// layer's registered row), and whether the row is a registered one.
+    /// No list 0 or below, and none without a readable `scripts.lst`.
+    fn dialogue_file(&self, list: i32) -> Option<(String, bool)> {
         if list <= 0 {
             return None;
         }
-        let scripts = self.list("scripts/scripts.lst", LstKind::Script).ok()?;
-        let name = scripts.script_id((list - 1) as u32)?.name.as_deref()?;
-        let stem = std::str::from_utf8(name).ok()?.strip_suffix(".int")?;
-        Some(format!("text/{}/dialog/{stem}.msg", self.language))
+        let row = self.script_row(list - 1).ok()?;
+        let stem = std::str::from_utf8(row.file.as_deref()?)
+            .ok()?
+            .strip_suffix(".int")?;
+        Some((
+            format!("text/{}/dialog/{stem}.msg", self.language),
+            row.registered,
+        ))
+    }
+    /// The catalog at `path` of message list `list`, loaded (and cached)
+    /// on first use. For a mod layer's registered row whose file is
+    /// missing or unreadable, one diagnostic line naming the path, once
+    /// per path; a `scripts.lst` row's missing file stays silent.
+    fn dialogue_catalog_at(&self, path: &str, registered: bool, list: i32) {
+        self.catalog(path, 0);
+        if registered
+            && matches!(self.messages.borrow().get(path), Some(None))
+            && self.noted_dialogue.borrow_mut().insert(path.to_owned())
+        {
+            let mut diagnostics = self.diagnostics.borrow_mut();
+            if diagnostics.len() < FAILURE_CACHE_LIMIT {
+                diagnostics.push(format!(
+                    "{path}: message file of registered script row {} is missing or unreadable",
+                    list - 1
+                ));
+            }
+        }
     }
     pub fn gcd(&self, path: &str) -> Result<GcdFile, WorldError> {
         Ok(GcdFile::parse(&self.read(path)?)?)
@@ -849,24 +921,14 @@ impl WorldAssets for VfsWorldAssets {
         if let Some(program) = self.programs.borrow().get(&index) {
             return Ok(program.clone());
         }
-        if index < 0 {
-            return Err(WorldError::Invalid("negative script-file index".into()));
-        }
-        let list = self.list("scripts/scripts.lst", LstKind::Script)?;
         // A row past the list may be a mod's registered script.
-        let registered = self
-            .registry
-            .scripts
-            .get(&(index as u32))
-            .map(|script| script.file.as_bytes());
-        let name = list
-            .script_id(index as u32)
-            .and_then(|entry| entry.name.as_deref())
-            .or(registered)
+        let name = self
+            .script_row(index)?
+            .file
             .ok_or_else(|| WorldError::Invalid(format!("script index {index} missing")))?;
         let path = format!(
             "scripts/{}",
-            std::str::from_utf8(name)
+            std::str::from_utf8(&name)
                 .map_err(|_| WorldError::Invalid("invalid script name".into()))?
         );
         let program = self.load_program(&path)?;
@@ -894,28 +956,25 @@ impl WorldAssets for VfsWorldAssets {
         if index < 0 {
             return 0;
         }
-        self.list("scripts/scripts.lst", LstKind::Script)
-            .ok()
-            .and_then(|list| {
-                list.script_id(index as u32)
-                    .and_then(|entry| entry.local_vars)
-            })
-            .filter(|count| *count >= 0 && *count <= 1_000_000)
-            .map(|count| count as usize)
-            .or_else(|| {
-                self.registry
-                    .scripts
-                    .get(&(index as u32))
-                    .map(|script| script.local_vars as usize)
-            })
-            .unwrap_or(0)
+        match self.script_row(index) {
+            Ok(row) => row.local_vars.unwrap_or(0),
+            // Without a readable `scripts.lst` a registered row still
+            // gives its count (the program itself then fails to load).
+            Err(_) => self
+                .registry
+                .scripts
+                .get(&(index as u32))
+                .map_or(0, |script| script.local_vars as usize),
+        }
     }
     fn message(&self, list: i32, id: i32) -> Option<vault_formats::msg::Message> {
-        self.catalog(&self.dialogue_path(list)?, id)
+        let (path, registered) = self.dialogue_file(list)?;
+        self.dialogue_catalog_at(&path, registered, list);
+        self.catalog(&path, id)
     }
     fn dialogue_catalog(&self, list: i32) -> Option<MsgCatalog> {
-        let path = self.dialogue_path(list)?;
-        self.catalog(&path, 0);
+        let (path, registered) = self.dialogue_file(list)?;
+        self.dialogue_catalog_at(&path, registered, list);
         self.messages.borrow().get(&path)?.clone()
     }
     fn prototype_text(&self, prototype: &Prototype, description: bool) -> Option<Vec<u8>> {

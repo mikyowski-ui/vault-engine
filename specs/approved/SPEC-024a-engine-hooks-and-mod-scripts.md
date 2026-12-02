@@ -1,6 +1,6 @@
 # SPEC-024a: Engine Hooks and Mod Scripts
 
-**Status:** approved by the Spec-Author sub-agent (Team A), 2026-10-31, under AGENTS.md "Spec Authoring (Team A)". Revisions 2 and 3 (Team A, 2026-10-31), Revision 4 (2026-11-01, by the implementing side as an owner instruction), and Revision 5 (2026-11-27, by the implementing side as owner decisions); see "Revision history".
+**Status:** approved by the Spec-Author sub-agent (Team A), 2026-10-31, under AGENTS.md "Spec Authoring (Team A)". Revisions 2 and 3 (Team A, 2026-10-31), Revision 4 (2026-11-01, by the implementing side as an owner instruction), Revision 5 (2026-11-27, by the implementing side as owner decisions), and Revision 6 (2026-12-01, by the implementing side on the owner brief `docs/manifest-script-dialogue-msg.md`); see "Revision history".
 
 **Provenance.** Author: the Spec-Author sub-agent (Team A), 2026-10-31. Sources:
 
@@ -45,6 +45,11 @@ No decompilation, disassembly, re-implementation source, game asset, research-va
   - **Sections 7.1 and 7.3.** Word `0x830A` `mod_art_fid` is defined, in the set only with manifest scripting on, like `0x8300..=0x8309`. The words refused at load are now `0x830B..=0x83FF` (Decision D-35).
   - **Sections 1, 1.1 and 9.4, and `mod-words.tsv`.** Eleven words and dispatch indices 768 to 778. The refused example word of the load-time vectors moves from `0x830A` to `0x830B`, and vectors W23 to W27 are added.
   - **Unchanged.** The hook list, the chain order and every rule of sections 3 to 6, the other ten words and their numbers, and every other vector. A manifest with none of the new rows means what it meant.
+- **Revision 6 (2026-12-01, the implementing side).** On the owner brief `docs/manifest-script-dialogue-msg.md`, with its default answers to both open questions.
+  - **New section 2.5.** A script row that a manifest registers with `[[scripts]]` finds its dialogue message file as a `scripts.lst` row does (Decisions D-46 to D-50).
+  - **New section 9.6.** Vectors D1 to D13.
+  - **Section 7.1.** The owner confirmed word `0x830A` for `mod_art_fid` on 2026-12-01 (Decision D-35). Section 2.4's example file name is now 12 bytes.
+  - **Unchanged.** Every hook, word, chain rule and earlier vector. A session with no `[[scripts]]` row resolves every program, local count and dialogue file as before, with the same save and replay bytes.
 
 ## Clean-Room Rules for Spec Authors
 
@@ -172,7 +177,7 @@ A manifest may register rows past the base list files, without replacing those f
 ```toml
 [[art]]
 category = "scenery"         # an art directory name of SPEC-007 section 2.1
-file = "tc_rock01.frm"       # a list name, under art/scenery/
+file = "tc_rock1.frm"        # a list name, under art/scenery/
 index = 5000                 # the resolved list row
 
 [[protos]]
@@ -213,6 +218,23 @@ file = "maps/tc_hall.tlx"    # the VTLX sidecar of SPEC-007 section 2.1.2
   - a `[[protos]]` `index` at or below the served prototype list's entry count: `[[protos]] <category> prototype <index> is at or inside proto/<category>/<category>.lst's <count> entries`, or a `file` the VFS does not serve: `... <path> is not served`;
   - a `[[tile_remap]]` whose map or sidecar the VFS does not serve, or whose sidecar breaks SPEC-007 section 2.1.2: `[[tile_remap]] of map <map>: ...`.
 - An `[[art]]` `file` that no layer serves is **not** refused: the row has a name and no file, and an object with that art is logged and not drawn (Decision D-44).
+
+### 2.5 Dialogue files of registered script rows (Revision 6)
+
+A manifest's `[[scripts]]` table registers a script row past the served `scripts/scripts.lst` (`docs/REFERENCE.md`, the mod manifest): `file` (a name ending in `.int`, stored lowercase), `index` (0 to `0x00FFFFFF`) and an optional `local_vars` (0 to 1,000,000, default 0). Such a row does not make a layer scripted (section 2.1). This section says how a row's name is resolved, and so where its dialogue lines come from.
+
+1. **One resolver.** For a script-file index i, the row is resolved one field at a time. `[Must-match]`
+   - The file name is the name on row i of the served `scripts.lst` when that row exists; otherwise the `file` of the registration with index i; otherwise there is none.
+   - The local-variable count is row i's `local_vars` when the row has one from 0 to 1,000,000; otherwise the registration's.
+   - A negative i is an error (`negative script-file index`). A `scripts.lst` that cannot be read is that read error.
+2. **Its three users.** Loading a program, counting a script's local variables and finding a dialogue file all use item 1. The first two give exactly what they gave before this revision. When no `scripts.lst` can be read, a program does not load, the local count is still the registration's, and there is no dialogue file. `[Must-match]`
+3. **The dialogue file.** A message-list number L (SPEC-005 section 3.3) names row L - 1. For L of 1 or more whose row has a file name, the stem is that name without its final `.int`, and the file is `text/<language>/dialog/<stem>.msg`, with the session's language only (SPEC-002 section 1). For L of 0 or less there is no file. `[Must-match]`
+4. **Same words, same answers.** `message_str`, `gsay_reply`, `gsay_option`, `gsay_message`, `giq_option`, the review history and the Ask About lookup (SPEC-006 section 3.9) read the file of item 3. A registered row gets the text a `scripts.lst` row with that file name would get. `[Must-match]`
+5. **Layers.** The row comes from the layer that registered it, and the file is read through the layered `Vfs`: the highest enabled layer that has the path serves the whole file, and records of a lower layer's file are not merged in. This holds for every order of enabled layers, and for a layer in memory as for a folder (SPEC-023 section 3.4). A layer needs no `scripts.lst` to register a row. `[Must-match]`
+6. **One owner per row.** Unchanged: two enabled layers registering one index stop the launch with `mod registration: script index N is registered by both "<lower layer's name>" and "<higher layer's name>"`, and a registered index that is a row of the served `scripts.lst` stops it with `mod registration: script index N is a scripts.lst row`. If both sources ever hold one row while a session runs, item 1 reads `scripts.lst` first. `[Must-match]`
+7. **A file that cannot be used.** When the file is absent or unreadable, every text read from it is `Error`, the program goes on, and nothing panics. A file that stops early keeps the records before the failure (SPEC-002 section 3.5) and gives `Error` for the rest. `[Safe rule]`
+8. **Diagnostic.** For a registered row only, an absent or unreadable file writes one line, once per path: `<path>: message file of registered script row <row> is missing or unreadable`. A `scripts.lst` row's missing file stays silent, as before. The line is a session diagnostic: it is in no hash, save or replay record. `[May-improve]`
+9. **Nothing else changes.** No cache key, hash input or save field changes. A session with no `[[scripts]]` row takes the same path and gives the same bytes in saves and replays. `[Must-match]`
 
 ### 2.3 Replays
 
@@ -685,6 +707,28 @@ Run each with N1's mod loaded and `ap_cost` at 1, unless a row says otherwise. S
 
 The `mod_stack` record of N1 is section 2.3's example: `EE7C38513A262548` is the FNV-1a 64 of `vault-mod.toml`'s 264 bytes.
 
+### 9.6 Dialogue file vectors (Revision 6)
+
+All synthetic. The base `scripts.lst` has four rows; row 3 is `synth_base.int` with `local_vars=3`, and `text/english/dialog/synth_base.msg` holds `{100}{}{Base one.}` and `{101}{}{Base two.}`. Layer `alpha` ("Alpha") registers `file = "synth_a.int"`, `index = 4096`, with `text/english/dialog/synth_a.msg` holding `{100}{}{Line one.}` and `{101}{}{Line two.}`. Its program's `talk_p_proc` opens a dialogue, replies with (list, 100) and offers (list, 101) as an option. Layer `beta` registers `synth_b.int` at 4097, with `synth_b.msg` holding `{100}{}{Other one.}` and `{101}{}{Other two.}`. The session language is `english`. Every vector holds for folder layers and for layers in memory.
+
+| Vector | Setup | Action | Result |
+| --- | --- | --- | --- |
+| D1 | `alpha` | Talk to an object whose script is row 4096 | Reply `Line one.`, one option `Line two.`, review history entry (4097, 100); the row resolves to `synth_a.int`, registered, 0 local variables |
+| D2 | `alpha` | `message_str(4097, 101)` | `Line two.` |
+| D3 | `alpha` | `message_str(4097, 102)` | `Error` |
+| D4 | `alpha` below `beta` | Reply (4097, 100); reply (4098, 100) | `Line one.`; `Other one.` |
+| D5 | `beta` below `alpha` | The same | The same |
+| D6 | D4 or D5, and `beta` also ships `synth_a.msg` holding only `{100}{}{Shadowed.}` | Reply (4097, 100); `message_str(4097, 101)` | `Shadowed.` and `Error` when `beta` is the higher layer; `Line one.` and `Line two.` when `alpha` is |
+| D7 | `alpha` without `synth_a.msg` | Talk; `message_str(4097, 100)` | Reply `Error`, option `Error`, `Error`; the option's procedure still runs when chosen; one line `text/english/dialog/synth_a.msg: message file of registered script row 4096 is missing or unreadable`, and none on a second lookup |
+| D8 | Layer `gamma` registers `synth_c.int` at 4096; `synth_c.msg` is `{100}{}{Kept.}`, a line break, then `{101}{}{Unclosed` | `message_str(4097, 100)`; `message_str(4097, 101)` | `Kept.`; `Error`; the stopped-early line of SPEC-002 section 3.5, with 1 record kept |
+| D9 | `alpha` below a layer "Delta" that also registers 4096 | Build the session | `mod registration: script index 4096 is registered by both "Alpha" and "Delta"`; with the order reversed, `"Delta" and "Alpha"` |
+| D10 | `alpha` registering index 0, or index 3 | Build the session | `mod registration: script index 0 is a scripts.lst row` (or `3`) |
+| D11 | No `[[scripts]]` row | `message_str(4, 100)`; the local count of rows 3, 1, 4096 and -1; loading row 4096 | `Base one.`; 3, 0, 0 and 0; `script index 4096 missing`; no diagnostic |
+| D12 | `alpha`, with `{1000}{}{ping}` and `{1100}{}{pong}` added to `synth_a.msg` | Ask About `PING`, and `well, ping.` | `pong` both times |
+| D13 | `alpha`, with `synth_a.msg` under `text/french/dialog/` only | `message_str(4097, 100)` | `Error` in an `english` session; `Line one.` in a `french` one |
+
+Also: lists 0, -1 and the least integer give `Error`; a manifest name `SYNTH_A.INT` is stored as `synth_a.int` and finds the file; with no `scripts.lst` served at all, a registered row's program does not load, its local count is the registration's, and its texts are `Error`.
+
 ## 10. Required Tests
 
 1. Every row of `hook-order.tsv` and `hook-order-rev4.tsv`, on the engine's chain: the turn order, the outcome, ret0 after each turn, and the result.
@@ -744,7 +788,7 @@ Each decision is marked as an owner instruction or a Team A default.
 | D-32 | A host call's instruction budget is 1,000,000, and running out of it is a VM error | Owner instruction (brief of 2026-10-31) | The brief gives this as the engine's normal per-call budget. Team A did not measure it. `docs/REFERENCE.md` gives a 100,000-instruction hard limit for a critical invocation, which Revision 2 cited here, and a host call is not necessarily critical |
 | D-33 | A `[[hooks]]` row whose procedure is absent stays inert until the next setup, and `mod_register_hook` does not revive it | Owner instruction (brief of 2026-10-31), from the implementer's reading | Vector N14 says nothing runs, although the fixture's `start` registers on that point |
 | D-34 | `hook-points.tsv` moves to `oracle/SPEC-024/hook-points.tsv`. Team A wrote it and it stays synthetic, so `oracle/`'s rule that it holds research-side vectors has this one exception | Owner instruction (brief for Phase B, 2026-11-01) | The engine's build reads this table, and a build must not depend on `tests/fixtures/`. It sits beside `sfall-hooks.tsv`, whose rows it repeats |
-| D-35 | `mod_art_fid` is word `0x830A`, pushes the canonical identifier or -1, and like `0x8300..=0x8309` is in the set only with manifest scripting on. The refused range becomes `0x830B..=0x83FF`, and the load-time vectors' refused example moves to `0x830B` | Owner decision (2026-11-27, brief `docs/extended-art-namespaces.md`, question 7) | The next free number. Scripts never assemble extended identifiers by hand |
+| D-35 | (Confirmed by the owner on 2026-12-01.) `mod_art_fid` is word `0x830A`, pushes the canonical identifier or -1, and like `0x8300..=0x8309` is in the set only with manifest scripting on. The refused range becomes `0x830B..=0x83FF`, and the load-time vectors' refused example moves to `0x830B` | Owner decision (2026-11-27, brief `docs/extended-art-namespaces.md`, question 7) | The next free number. Scripts never assemble extended identifiers by hand |
 | D-36 | Extended identifiers use bit 31 plus bits 12-23 as a 24-bit row, session-wide (the brief's option D) | Owner decision (2026-11-27, question 1) | No layout changes anywhere, and one meaning per session |
 | D-37 | Bit 31 counts only when the category's resolved list has more than 4,096 rows | Owner decision (2026-11-27, question 2) | No existing data changes meaning in an ordinary session |
 | D-38 | Critter and head lists stay capped at 4,096 addressable rows | Owner decision (2026-11-27, question 3) | Their bits 12-23 are taken, and there is no known need |
@@ -755,6 +799,11 @@ Each decision is marked as an owner instruction or a Team A default.
 | D-43 | `metarule3` rule 107 takes an extended identifier's full row for a non-player, non-critter object, under exactly SPEC-007 section 2.1.1 item 1, and every other call keeps its low-12-bit result (SPEC-017 Decision 52) | Owner decision (2026-11-27, question 9) | Every existing call keeps its `[Must-match]` result |
 | D-44 | A registered `[[art]]` file that no layer serves is not a launch error: the row has a name and no file, and its objects are logged and not drawn | Owner decision (2026-11-27), overriding the brief's section 4 item 1 | The brief's own edge case of a higher layer deleting the file, and art can be added later without breaking a launch |
 | D-45 | The checks against served files run when the session's resources are built and stop the launch with `mod registration: "<mod name>":` and the row, as the existing script-index check does. A `[[protos]]` file the VFS does not serve is refused (the brief's section 4 item 3). The resolved art lists' diagnostics are logged once by the shell, never as a world effect. `mod_art_fid` gives -1 for a row below 4096 that is past the resolved list | Implementing-side default | The manifest-only checks keep `mod_list:`; a served-file check needs the mounted layers, where the existing `mod registration` check already runs. -1 marks every row no file can answer |
+| D-46 | A `[[scripts]]` row finds its dialogue message file through the same row-to-name step as its program: `scripts.lst` first, the registration second (section 2.5) | Owner instruction (2026-12-01, brief `docs/manifest-script-dialogue-msg.md`, section 4) | A layer adds dialogue scripts without replacing `scripts.lst`, so two layers can both do it |
+| D-47 | With no readable `scripts.lst`, programs still do not load and there is no dialogue file; a manifest name is used lowercase | Owner instruction (the brief's defaults for questions 1 and 2) | A layer-only install is not asked for |
+| D-48 | The fallback is per field, not per row: a `scripts.lst` row without a usable `local_vars` takes the registration's count | Implementing-side default | It is what loading and counting did before; the two sources cannot share a row at launch |
+| D-49 | The missing-file line is written for registered rows only, with one wording for absent and unreadable | Implementing-side default, on the brief's `[May-improve]` | A base row's missing file was silent and stays so, so no existing session gains a line |
+| D-50 | A higher layer's dialogue file replaces a lower layer's whole file; records are not merged | Implementing-side default | It is how every other file layers |
 
 ## 12. Clean-Room Verification Checklist
 
@@ -771,4 +820,5 @@ Each decision is marked as an owner instruction or a Team A default.
 - [x] Revision 3: the ingestion patterns were rechecked by search, and no fixture file changed
 - [x] Revision 4: `cargo xtask clean-room-check` finds no source path and no 40-character hexadecimal string. Engine Rust code was read for this revision only to find where the table is used
 - [x] Revision 5: written by the implementing side from the owner's decisions and the engine it builds. Vectors W23 to W27 are the engine's `mod_art_fid` test. No source path and no 40-character hexadecimal string was added
+- [x] Revision 6: written by the implementing side from the owner's brief and the engine it builds. Vectors D1 to D13 are the engine's tests, on synthetic data. No source path and no 40-character hexadecimal string
 - [ ] The research linter was not run: Team A has no access to it

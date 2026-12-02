@@ -1113,6 +1113,8 @@ mod interface_tests;
 #[cfg(test)]
 mod lit_palette_tests;
 #[cfg(test)]
+mod manifest_dialogue_tests;
+#[cfg(test)]
 mod sfall_tests;
 #[cfg(test)]
 pub(crate) mod test_support;

@@ -107,7 +107,7 @@ impl ArtCatalog {
 ```toml
 [[art]]
 category = "scenery"         # an ART_DIRECTORIES name
-file = "tc_rock01.frm"       # a name as an art list line would hold it, under art/scenery/
+file = "tc_rock1.frm"        # a name as an art list line would hold it, under art/scenery/
 index = 5000                 # the list row; at least the base list's length, unique across mods
 
 [[protos]]
@@ -357,8 +357,11 @@ The nine questions of section 8 take their recommended answers, and
 `0x830B..=0x83FF`. SPEC-007 section 2.1.1 and 2.1.2, SPEC-024a section 2.4
 and SPEC-017 section 5.2 hold the encoding and the rows as built. Notes:
 
-- Section 2.2's example `file = "tc_rock01.frm"` is 13 bytes and is refused
-  by section 4 item 1's own 12-byte rule; use a name of at most 12 bytes.
+- Section 2.2's example first read `file = "tc_rock01.frm"`, which is 13
+  bytes and is refused by section 4 item 1's own 12-byte rule. It was
+  corrected to `tc_rock1.frm` (12 bytes) on 2026-12-01.
+- The owner confirmed word `0x830A` for `mod_art_fid` on 2026-12-01: it is
+  the next number after `0x8300..=0x8309`.
 - `mod_art_fid` is in the word set only with manifest scripting on, like
   the other mod words, so a layer needs a `[[hooks]]` or
   `[[global_scripts]]` row to call it. It gives -1 for any row past the
