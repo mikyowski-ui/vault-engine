@@ -810,6 +810,26 @@ fn town_markers_are_tried_in_turn_then_the_screen_closes() {
     assert_eq!(run.decide(), Some(BotAction::CloseScreen));
 }
 
+/// Each time the bot is back on a town's map, say by an entrance map whose
+/// exit grid leads to the town map, it takes the next marker; after the last
+/// it leaves for the world map, and a later visit starts over.
+#[test]
+fn each_return_to_a_town_map_takes_the_next_entrance() {
+    let mut run = Run::new(Edition::Fallout1, 7, false);
+    for index in 0..8 {
+        run.view.screen = BotScreen::TownMap;
+        assert_eq!(run.decide(), Some(BotAction::TownEntrance { index }));
+        run.view.screen = BotScreen::Map;
+        run.decide();
+    }
+    run.view.screen = BotScreen::TownMap;
+    assert_eq!(run.decide(), Some(BotAction::CloseScreen));
+    run.view.screen = BotScreen::WorldMap;
+    run.decide();
+    run.view.screen = BotScreen::TownMap;
+    assert_eq!(run.decide(), Some(BotAction::TownEntrance { index: 0 }));
+}
+
 #[test]
 fn dialogue_takes_branches_it_has_not_taken() {
     let mut run = Run::new(Edition::Fallout1, 7, false);
@@ -1109,6 +1129,197 @@ fn the_spine_ends_on_a_map_it_has_finished_and_says_so() {
         assert_eq!(run.frame(), None);
     }
     assert!(run.status().stuck >= 30);
+}
+
+// The spine's exits.
+
+/// The Fallout 1 campaign's map numbers: its first map and its second.
+fn campaign_numbers() -> (i32, i32) {
+    let maps = campaign::maps(Edition::Fallout1);
+    (maps[0].2, maps[1].2)
+}
+
+/// Nothing is left on the map but the player and the objects `keep` names.
+fn clear_map(host: &mut Host, keep: &[u32]) {
+    let player = host.world.player;
+    let gone: Vec<ObjectRef> = host
+        .world
+        .iter()
+        .filter(|(reference, object)| *reference != player && !keep.contains(&object.raw.id))
+        .map(|(reference, _)| reference)
+        .collect();
+    for reference in gone {
+        host.world.erase(reference);
+    }
+}
+
+/// Exit grid `id` leads to map `map`, landing on `hex` of `elevation`.
+fn lead(host: &mut Host, id: u32, (map, hex, elevation): (i32, i32, i32)) {
+    let grid = object(host, id);
+    let ObjectState::Other { detail, .. } = &mut host.world.get_mut(grid).unwrap().raw.state else {
+        panic!("{id} is no exit grid");
+    };
+    *detail = ObjectDetail::ExitGrid {
+        map,
+        hex,
+        elevation,
+        orientation: 0,
+    };
+}
+
+/// A copy of the map's exit grid, as object `id` on `hex` of `elevation`,
+/// leading to `to` as [`lead`] names it.
+fn add_exit(host: &mut Host, id: u32, (hex, elevation): (i32, u8), to: (i32, i32, i32)) {
+    let original = host.world.get(object(host, campaign::EXIT_GRID)).unwrap();
+    let prototype = original.prototype.clone().unwrap();
+    let (art_id, flags, state) = (
+        original.raw.art_id,
+        original.raw.flags,
+        original.raw.state.clone(),
+    );
+    let grid = host.world.spawn(prototype, hex, elevation).unwrap();
+    let raw = &mut host.world.get_mut(grid).unwrap().raw;
+    (raw.id, raw.art_id, raw.flags, raw.state) = (id, art_id, flags, state);
+    lead(host, id, to);
+}
+
+/// A staircase: an exit grid to its own map's other elevation. Arriving
+/// there starts the goals over, so the grid it came by is not chased on the
+/// elevation it leads to, and it is not spent: back down, the bot takes it
+/// again.
+#[test]
+fn a_staircase_to_the_maps_other_elevation_starts_the_goals_over() {
+    let (here, _) = campaign_numbers();
+    let mut run = Run::new(Edition::Fallout1, 7, false);
+    clear_map(&mut run.host, &[campaign::EXIT_GRID]);
+    lead(
+        &mut run.host,
+        campaign::EXIT_GRID,
+        (here, campaign::ENTRY, 1),
+    );
+    add_exit(&mut run.host, 900, (20900, 1), (here, campaign::ENTRY, 0));
+    let stale = format!("Leaving by the exit grid at hex {}", campaign::EXIT_HEX);
+    let mut climbs = Vec::new();
+    for _ in 0..8000 {
+        let before = elevation(&run.host);
+        run.frame();
+        if before == 1 {
+            assert_ne!(run.status().goal, stale, "chasing the grid it came by");
+        }
+        let after = elevation(&run.host);
+        if after != before {
+            climbs.push(after);
+        }
+        if climbs.len() == 3 {
+            break;
+        }
+    }
+    // Up, down, and up again by the first grid.
+    assert_eq!(climbs, [1, 0, 1], "{:#?}", run.status());
+}
+
+/// The locked door of [`an_exit_out_of_reach_on_one_visit_is_taken_on_the_next`]
+/// stays shut and locked. SPEC-013 §3.11.4 opens a locked door on use unless
+/// its script overrides; this stands in for such a script.
+fn hold_shut(host: &mut Host) {
+    let Some(door) = host.world.reference_for_id(campaign::LOCKED_DOOR) else {
+        return;
+    };
+    let object = host.world.get_mut(door).unwrap();
+    let mut flags = object.lock().unwrap();
+    flags.0 &= !LockFlags::OPEN.0;
+    flags.0 |= LockFlags::LOCKED.0;
+    object.set_lock(flags);
+    object.raw.flags.0 &= !BasicFlags::NONBLOCKING.0;
+    object.raw.frame = 0;
+}
+
+/// A map cut in two by a wall whose only door is locked, each half with an
+/// exit grid and an entrance. Coming in by the first entrance, the bot
+/// cannot reach the far half's grid and leaves by its own; coming back by
+/// the second, the far grid is the only one in reach, and it leaves by it
+/// instead of calling the map finished.
+#[test]
+fn an_exit_out_of_reach_on_one_visit_is_taken_on_the_next() {
+    let (here, next) = campaign_numbers();
+    let mut run = Run::new(Edition::Fallout1, 7, false);
+    let host = &mut run.host;
+    clear_map(host, &[campaign::EXIT_GRID, campaign::LOCKED_DOOR]);
+    // The wall is row 90, the locked door its one gap; the entrance is south.
+    let door = object(host, campaign::LOCKED_DOOR);
+    host.world.move_object(door, 18100, 0, false).unwrap();
+    for hex in (18000..18200).filter(|hex| *hex != 18100) {
+        let wall = host.world.spawn(patched(3, 0, &[], &[]), hex, 0).unwrap();
+        host.world.get_mut(wall).unwrap().raw.id = 1000 + hex as u32;
+    }
+    // North of the wall a second grid to the next map, numbered lower than
+    // the campaign's own (south of it), so the first visit tries it first.
+    add_exit(host, 900, (16100, 0), (next, campaign::ENTRY, 0));
+    let first = host.world.current_map_name();
+    // The hex each visit to the first map left from.
+    let mut left = Vec::new();
+    for _ in 0..20_000 {
+        let (was, at) = (run.host.world.current_map_name(), hex(&run.host));
+        run.frame();
+        hold_shut(&mut run.host);
+        let now = run.host.world.current_map_name();
+        if now == was || now == first {
+            continue;
+        }
+        left.push(at);
+        if left.len() == 2 {
+            break;
+        }
+        // The next map is bare, and its grid leads back to the north half.
+        clear_map(&mut run.host, &[32]);
+        lead(&mut run.host, 32, (here, 16300, 0));
+    }
+    assert_eq!(left.len(), 2, "{:#?}", run.status());
+    // South of the wall, then north of it.
+    assert!(left[0] / 200 > 90 && left[1] / 200 < 90, "{left:?}");
+}
+
+/// A band of five exit grids side by side is one way out: having left by
+/// it, the bot comes back and leaves by the map's other grid, not by the
+/// band's next hex.
+#[test]
+fn a_band_of_exit_grids_counts_as_one_way_out() {
+    let (here, next) = campaign_numbers();
+    let last = campaign::maps(Edition::Fallout1)[2].2;
+    let mut run = Run::new(Edition::Fallout1, 7, false);
+    let host = &mut run.host;
+    clear_map(host, &[campaign::EXIT_GRID]);
+    // North of the entrance the band, to the next map; south, one grid to
+    // the last map, numbered above the band.
+    for (offset, id) in (0..5).zip(900..) {
+        add_exit(host, id, (19700 + offset, 0), (next, campaign::ENTRY, 0));
+    }
+    let single = object(host, campaign::EXIT_GRID);
+    host.world.move_object(single, 20500, 0, false).unwrap();
+    lead(host, campaign::EXIT_GRID, (last, campaign::ENTRY, 0));
+    let first = host.world.current_map_name();
+    let mut reached = Vec::new();
+    for _ in 0..20_000 {
+        let was = run.host.world.current_map_name();
+        run.frame();
+        let now = run.host.world.current_map_name();
+        if now == was || now == first {
+            continue;
+        }
+        reached.push(now);
+        if reached.len() == 2 {
+            break;
+        }
+        // Whichever map it is, it is bare, and its grid leads back.
+        clear_map(&mut run.host, &[32, 40]);
+        for grid in [32, 40] {
+            if run.host.world.reference_for_id(grid).is_some() {
+                lead(&mut run.host, grid, (here, campaign::ENTRY, 0));
+            }
+        }
+    }
+    assert_eq!(reached.len(), 2, "{:#?}", run.status());
+    assert_ne!(reached[0], reached[1], "{:#?}", run.actions);
 }
 
 // The tactician.

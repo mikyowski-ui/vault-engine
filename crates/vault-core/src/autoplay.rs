@@ -281,11 +281,14 @@ enum Flow {
 #[derive(Default)]
 struct MapMemory {
     seen: BTreeSet<(u8, i32)>,
-    /// Goals finished or given up.
+    /// Goals finished or given up. Exit grids are given up for one visit
+    /// only (`enter_map` forgets them): another entrance or elevation may
+    /// reach one this visit could not.
     tried: BTreeSet<Goal>,
     hops: u32,
-    /// Times each exit-grid hex was taken.
-    exits: BTreeMap<i32, u32>,
+    /// Times each exit patch was taken for, by elevation and the patch's
+    /// lowest hex ([`exit_patches`]).
+    exits: BTreeMap<(u8, i32), u32>,
     /// Upkeep attempts, by item.
     tended: BTreeMap<u32, u32>,
 }
@@ -468,6 +471,8 @@ pub struct AutoplayAgent {
     status: BotStatus,
     /// The current map's working name.
     map: String,
+    /// The player's elevation on it when last seen there.
+    level: Option<u8>,
     maps: BTreeMap<String, MapMemory>,
     place: Option<(i32, u8)>,
     goal: Option<Goal>,
@@ -492,7 +497,9 @@ pub struct AutoplayAgent {
     /// The town or city being travelled to, with the attempts so far.
     heading: Option<(usize, u32)>,
     visits: BTreeMap<usize, u32>,
-    entrance: usize,
+    /// The next town-map marker to take, by the town or city the party is
+    /// at (`None` when that is not known).
+    entrances: BTreeMap<Option<usize>, usize>,
 }
 
 impl AutoplayAgent {
@@ -503,6 +510,7 @@ impl AutoplayAgent {
             chaos_audit,
             status: BotStatus::default(),
             map: String::new(),
+            level: None,
             maps: BTreeMap::new(),
             place: None,
             goal: None,
@@ -520,7 +528,7 @@ impl AutoplayAgent {
             fuse: None,
             heading: None,
             visits: BTreeMap::new(),
-            entrance: 0,
+            entrances: BTreeMap::new(),
         })
     }
 
@@ -619,11 +627,18 @@ impl AutoplayAgent {
         self.status.violation.get_or_insert(failure);
     }
 
-    /// A new map starts over: nothing in hand survives a transition.
+    /// A new map starts over: nothing in hand survives a transition. Another
+    /// elevation of the same map (a staircase's exit grid, a ladder) starts
+    /// the goal over too, as a goal of the elevation left means nothing on
+    /// this one; the audit, the bomb and the fuse keep to their elevation by
+    /// themselves. Either way the exit grids given up on the last visit are
+    /// open again.
     fn enter_map<A: WorldAssets>(&mut self, host: &WorldHost<A>) {
         let map = host.world.current_map_name().unwrap_or_default();
+        let level = place_of(host).map(|(_, elevation)| elevation);
         if map != self.map {
             self.map = map;
+            self.level = level;
             self.goal = None;
             self.attempts = 0;
             self.audits.clear();
@@ -631,6 +646,25 @@ impl AutoplayAgent {
             self.fuse = None;
             self.place = None;
             self.clear_target();
+            self.forget_exits();
+        } else if level.is_some() && level != self.level {
+            let placed = self.level.is_some();
+            self.level = level;
+            // The first elevation seen after the map came in is no change.
+            if placed {
+                self.goal = None;
+                self.attempts = 0;
+                self.walks = 0;
+                self.clear_target();
+                self.forget_exits();
+            }
+        }
+    }
+
+    /// A visit starts with every exit grid of the map open to it.
+    fn forget_exits(&mut self) {
+        if let Some(memory) = self.maps.get_mut(&self.map) {
+            memory.tried.retain(|goal| !matches!(goal, Goal::Exit(_)));
         }
     }
 
@@ -679,13 +713,10 @@ impl AutoplayAgent {
             self.wait("Screens", "Waiting for the session to take input");
             return None;
         }
-        if view.screen != BotScreen::TownMap {
-            self.entrance = 0;
-        }
         match view.screen {
             BotScreen::Map => {}
             BotScreen::WorldMap => return self.on_world_map(host),
-            BotScreen::TownMap => return self.on_town_map(),
+            BotScreen::TownMap => return self.on_town_map(host),
             _ => {
                 self.say("Screens", "Closing the screen in front");
                 return self
@@ -838,15 +869,23 @@ impl AutoplayAgent {
     }
 
     /// Markers are tried in order: the shell alone knows how many there are,
-    /// and a marker that is not there is refused.
-    fn on_town_map(&mut self) -> Option<BotAction> {
-        if self.entrance >= ENTRANCE_TRIES {
-            self.entrance = 0;
+    /// and a marker that is not there is refused (or does nothing), which
+    /// leaves the bot on the town map for the next. Each town keeps its
+    /// place in the order across visits, so coming back to a town's map (by
+    /// an entrance map whose exit grid leads to it, say) takes its next
+    /// marker, not the first again. Once [`ENTRANCE_TRIES`] markers are
+    /// spent, every one the town has among them, the bot leaves for the
+    /// world map, and the town's next visit starts over at marker 0.
+    fn on_town_map<A: WorldAssets>(&mut self, host: &WorldHost<A>) -> Option<BotAction> {
+        let town = party_place(host);
+        let next = self.entrances.entry(town).or_insert(0);
+        if *next >= ENTRANCE_TRIES {
+            self.entrances.remove(&town);
             self.say("Traveller", "Leaving the town map");
             return Some(BotAction::CloseScreen);
         }
-        let index = self.entrance;
-        self.entrance += 1;
+        let index = *next;
+        *next += 1;
         self.say("Traveller", format!("Taking town entrance {index}"));
         Some(BotAction::TownEntrance { index })
     }
@@ -1250,26 +1289,45 @@ impl AutoplayAgent {
         .or_else(|| self.next_exit(host))
     }
 
-    /// The exit grid used least, one to a map before one to the world map.
+    /// The exit patch used least, one to a map before one to the world map,
+    /// then the lowest; of it, the hex nearest the player. Only hexes the
+    /// player can reach from where it stands count: one it cannot is given
+    /// up for this visit, as `way_to` would find no way there.
     fn next_exit<A: WorldAssets>(&mut self, host: &WorldHost<A>) -> Option<Goal> {
-        let world = &host.world;
-        let (_, elevation) = place_of(host)?;
-        let memory = self.maps.get(&self.map);
-        world
+        let (start, elevation) = place_of(host)?;
+        let patches = exit_patches(host, elevation);
+        let open: Vec<i32> = patches
             .iter()
-            .filter(|(_, object)| {
-                skills::is_exit_grid(object.raw.pid)
-                    && object.raw.elevation == elevation
-                    && object.owner.is_none()
-            })
-            .filter_map(|(_, object)| {
-                let hex = object.raw.hex?;
-                let uses = memory.and_then(|memory| memory.exits.get(&hex).copied());
-                let goal = Goal::Exit(hex);
-                (!self.tried(&goal)).then_some((uses.unwrap_or(0), world_exit(object), hex, goal))
+            .flat_map(|patch| patch.hexes.iter().copied())
+            .filter(|hex| !self.tried(&Goal::Exit(*hex)))
+            .collect();
+        if open.is_empty() {
+            return None;
+        }
+        let walkable = walkable(host);
+        let (reachable, closed): (BTreeSet<i32>, BTreeSet<i32>) = open
+            .into_iter()
+            .partition(|hex| reachable(host, &walkable, start, *hex));
+        let memory = self.memory();
+        memory.tried.extend(closed.into_iter().map(Goal::Exit));
+        patches
+            .iter()
+            .filter_map(|patch| {
+                let hex = patch
+                    .hexes
+                    .iter()
+                    .copied()
+                    .filter(|hex| reachable.contains(hex))
+                    .min_by_key(|hex| (distance(start, *hex), *hex))?;
+                let uses = memory
+                    .exits
+                    .get(&(elevation, patch.key))
+                    .copied()
+                    .unwrap_or(0);
+                Some((uses, patch.world, patch.key, hex))
             })
             .min()
-            .map(|(.., goal)| goal)
+            .map(|(.., hex)| Goal::Exit(hex))
     }
 
     /// One step of the goal in hand.
@@ -1355,7 +1413,10 @@ impl AutoplayAgent {
                 self.say("Explorer", format!("Leaving by the exit grid at hex {hex}"));
                 match self.way_to(host, hex) {
                     Way::Direct => {
-                        *self.memory().exits.entry(hex).or_insert(0) += 1;
+                        let patch = place_of(host).map_or((0, hex), |(_, elevation)| {
+                            (elevation, exit_patch_of(host, elevation, hex))
+                        });
+                        *self.memory().exits.entry(patch).or_insert(0) += 1;
                         Pursuit::Act(BotAction::Walk { hex, run: true })
                     }
                     Way::Hop(hex) => Pursuit::Hop(BotAction::Walk { hex, run: true }),
@@ -2187,6 +2248,166 @@ fn world_exit(object: &WorldObject) -> bool {
             ..
         } if map <= 0
     )
+}
+
+/// Where an exit grid leads, as (map, elevation): the world map (0 and -2)
+/// and the town map (-1) whatever elevation they name.
+fn exit_destination(object: &WorldObject) -> Option<(i32, i32)> {
+    match object.raw.state {
+        vault_formats::map::ObjectState::Other {
+            detail: vault_formats::map::ObjectDetail::ExitGrid { map, elevation, .. },
+            ..
+        } => Some(match map {
+            -1 => (-1, 0),
+            map if map <= 0 => (0, 0),
+            map => (map, elevation),
+        }),
+        _ => None,
+    }
+}
+
+/// The exit grids of one elevation taken as one: those on neighboring
+/// hexes, and those leading to the same place, so that a band of grids
+/// along a border is one way out, not one per hex.
+struct ExitPatch {
+    /// Its lowest hex, which names it.
+    key: i32,
+    /// Every grid of it leads off the maps.
+    world: bool,
+    /// Its hexes, lowest first.
+    hexes: Vec<i32>,
+}
+
+/// The exit patches on `elevation`, by their lowest hex.
+fn exit_patches<A: WorldAssets>(host: &WorldHost<A>, elevation: u8) -> Vec<ExitPatch> {
+    // Hex: whether every grid there leads off the maps, and where the last
+    // leads (the last one wins, SPEC-013 §3.22).
+    let mut grids: BTreeMap<i32, (bool, Option<(i32, i32)>)> = BTreeMap::new();
+    for (_, object) in host.world.iter() {
+        if !skills::is_exit_grid(object.raw.pid)
+            || object.raw.elevation != elevation
+            || object.owner.is_some()
+        {
+            continue;
+        }
+        let Some(hex) = object.raw.hex else {
+            continue;
+        };
+        let grid = grids.entry(hex).or_insert((true, None));
+        grid.0 &= world_exit(object);
+        grid.1 = exit_destination(object).or(grid.1);
+    }
+    let hexes: Vec<i32> = grids.keys().copied().collect();
+    let mut roots: Vec<usize> = (0..hexes.len()).collect();
+    fn root(roots: &mut [usize], mut at: usize) -> usize {
+        while roots[at] != at {
+            roots[at] = roots[roots[at]];
+            at = roots[at];
+        }
+        at
+    }
+    fn join(roots: &mut [usize], a: usize, b: usize) {
+        let (a, b) = (root(roots, a), root(roots, b));
+        // The lower index, the lower hex, stays the root.
+        roots[a.max(b)] = a.min(b);
+    }
+    let mut places: BTreeMap<(i32, i32), usize> = BTreeMap::new();
+    for (index, hex) in hexes.iter().enumerate() {
+        for direction in 0..6 {
+            let next = step(*hex, direction);
+            if next != *hex
+                && let Ok(other) = hexes.binary_search(&next)
+            {
+                join(&mut roots, index, other);
+            }
+        }
+        if let Some(place) = grids[hex].1 {
+            let first = *places.entry(place).or_insert(index);
+            join(&mut roots, index, first);
+        }
+    }
+    let mut patches: BTreeMap<usize, ExitPatch> = BTreeMap::new();
+    for (index, hex) in hexes.iter().enumerate() {
+        let top = root(&mut roots, index);
+        let patch = patches.entry(top).or_insert(ExitPatch {
+            key: hexes[top],
+            world: true,
+            hexes: Vec::new(),
+        });
+        patch.world &= grids[hex].0;
+        patch.hexes.push(*hex);
+    }
+    patches.into_values().collect()
+}
+
+/// The patch an exit-grid hex on `elevation` belongs to, by its key.
+fn exit_patch_of<A: WorldAssets>(host: &WorldHost<A>, elevation: u8, hex: i32) -> i32 {
+    exit_patches(host, elevation)
+        .into_iter()
+        .find(|patch| patch.hexes.contains(&hex))
+        .map_or(hex, |patch| patch.key)
+}
+
+/// Hexes apart, for choosing the nearest.
+fn distance(a: i32, b: i32) -> i32 {
+    HexGrid::angular_distance(a, b).unwrap_or(i32::MAX)
+}
+
+/// Every hex the player can walk to without opening anything, as
+/// [`walking_path`] walks.
+fn walkable<A: WorldAssets>(host: &WorldHost<A>) -> Vec<bool> {
+    let world = &host.world;
+    let mut reached = vec![false; HEXES as usize];
+    let Some((start, elevation)) = place_of(host) else {
+        return reached;
+    };
+    let occupancy = world.occupancy(elevation);
+    reached[start as usize] = true;
+    let mut queue = VecDeque::from([start]);
+    while let Some(at) = queue.pop_front() {
+        for direction in 0..6 {
+            let next = step(at, direction);
+            if !(0..HEXES).contains(&next) || reached[next as usize] {
+                continue;
+            }
+            if world
+                .movement_blocker_in(&occupancy, next, world.player)
+                .is_none()
+            {
+                reached[next as usize] = true;
+                queue.push_back(next);
+            }
+        }
+    }
+    reached
+}
+
+/// Whether [`AutoplayAgent::way_to`] finds a way from `start` to `hex`: a
+/// route (which may open a door), the next hex, or a walk to it, whose goal
+/// may itself be blocked.
+fn reachable<A: WorldAssets>(host: &WorldHost<A>, walkable: &[bool], start: i32, hex: i32) -> bool {
+    let walked = |at: i32| (0..HEXES).contains(&at) && walkable[at as usize];
+    // A walk steps onto `hex` from a walked neighbor whose step reaches it
+    // (an edge hex takes no step out, but may be stepped onto).
+    walked(hex)
+        || (0..6).any(|direction| {
+            HexGrid::neighbor(hex, direction)
+                .ok()
+                .flatten()
+                .is_some_and(|next| walked(next) && step(next, (direction + 3) % 6) == hex)
+        })
+        || distance(start, hex) <= 1
+        || host
+            .plan_to_tile(host.world.player, hex, usize::MAX)
+            .is_some_and(|movement| !movement.directions.is_empty())
+}
+
+/// The town (Fallout 1) or city (Fallout 2) the party is at.
+fn party_place<A: WorldAssets>(host: &WorldHost<A>) -> Option<usize> {
+    match host.world.fallout2.as_deref() {
+        Some(_) => host.fallout2_party_city(),
+        None => host.world.world_map.cell().and_then(worldmap::town_at),
+    }
 }
 
 /// A short name for the banner: what it is, and its `raw.id`.
