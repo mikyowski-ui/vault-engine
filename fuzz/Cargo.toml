@@ -54,6 +54,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "ogg"
+path = "fuzz_targets/ogg.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "mve"
 path = "fuzz_targets/mve.rs"
 test = false

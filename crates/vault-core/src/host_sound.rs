@@ -156,6 +156,18 @@ impl<A: WorldAssets> WorldHost<A> {
     /// animation-registered effect) supplies the gender alias; direct
     /// playback passes none.
     pub fn effect_file(&self, name: &[u8], owner: Option<ObjectRef>) -> Option<String> {
+        self.effect_file_with(name, owner, |path| self.assets.available(path.as_bytes()))
+    }
+    /// [`Self::effect_file`] with the caller's test of whether an attempted
+    /// `.ACM` path is present: the desktop also counts a mod layer's
+    /// same-stem `.ogg` (owner brief `docs/ogg-audio-streaming.md` section
+    /// 3.1 item 3), which the asset namespace alone cannot tell.
+    pub fn effect_file_with(
+        &self,
+        name: &[u8],
+        owner: Option<ObjectRef>,
+        mut exists: impl FnMut(&str) -> bool,
+    ) -> Option<String> {
         let owner = owner.and_then(|owner| {
             let found = self.world.get(owner)?;
             Some(Owner {
@@ -166,9 +178,7 @@ impl<A: WorldAssets> WorldHost<A> {
                     .is_some_and(|sheet| sheet.stat(34, self.world.context(owner)) == 1),
             })
         });
-        let found = sfx::lookup(name, owner, |stem| {
-            self.assets.available(sfx::effect_path(stem).as_bytes())
-        });
+        let found = sfx::lookup(name, owner, |stem| exists(&sfx::effect_path(stem)));
         found.resolved.map(|stem| sfx::effect_path(&stem))
     }
     /// §3.10 dialogue speech: the active talking head's stem and a

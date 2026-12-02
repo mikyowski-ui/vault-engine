@@ -15,7 +15,8 @@ use vault_formats::{
     Fid, Font, FrmArchive, HexGrid, MAX_ASSET_BYTES, MapFile, Palette, Vfs, VfsPath, acm,
     map::MapObjects,
     pro::{BasicFlags, Category},
-    sfx,
+    sfx::{self, AudioCodec},
+    vorbis,
 };
 use vault_render::{
     IndexedImage,
@@ -120,47 +121,97 @@ pub(crate) enum Screen {
     Help(Box<help::HelpScreen>),
 }
 
-/// Decoded ACM samples by VFS path; a failing path is reported once.
+/// A sound a request reads: mono samples decoded whole, or a mod layer's
+/// Ogg file left to stream (a looping library sound).
+pub(crate) enum Fetched {
+    Pcm(Arc<[i16]>),
+    Stream(Vec<u8>),
+}
+
+/// Decoded sound samples by VFS path; a failing path is reported once.
+/// Each request's path is looked up by the owner brief's layer rule
+/// (`sfx::read_audio`, `docs/ogg-audio-streaming.md` §3.1): a layer's Ogg
+/// decodes whole to mono at the mixer rate (§3.3) and plays as an ACM does;
+/// without one every request reads exactly what it read before.
 #[derive(Default)]
 pub(crate) struct SoundBank {
-    cache: BTreeMap<String, Arc<[i16]>>,
+    cache: BTreeMap<String, (AudioCodec, Arc<[i16]>)>,
     samples: usize,
     failed: BTreeSet<String>,
 }
 impl SoundBank {
     pub(crate) fn load(&mut self, vfs: &dyn Vfs, path: &str) -> Option<Arc<[i16]>> {
-        if let Some(samples) = self.cache.get(path) {
-            return Some(samples.clone());
+        match self.fetch(vfs, path, false)? {
+            Fetched::Pcm(samples) => Some(samples),
+            Fetched::Stream(_) => None,
+        }
+    }
+    /// The sound at `path`; with `stream`, a layer's Ogg comes back as its
+    /// bytes to stream instead of decoded samples.
+    pub(crate) fn fetch(&mut self, vfs: &dyn Vfs, path: &str, stream: bool) -> Option<Fetched> {
+        if let Some((codec, samples)) = self.cache.get(path)
+            && !(stream && *codec == AudioCodec::Ogg)
+        {
+            return Some(Fetched::Pcm(samples.clone()));
         }
         if self.failed.contains(path) {
             return None;
         }
-        let decoded = vfs
-            .read_bounded(path, MAX_ASSET_BYTES)
-            .map_err(|error| error.to_string())
-            .and_then(|bytes| acm::decode(&bytes).map_err(|error| error.to_string()));
-        match decoded {
-            Ok(decoded) => {
-                // SPEC-010 §3.7: a stream that fails at a block keeps every
-                // block before it and plays them; the failure is reported.
-                if let Some(failure) = &decoded.failure {
-                    tracing::warn!(path, %failure, blocks = decoded.blocks, "sound truncated at a bad block");
-                }
-                let samples: Arc<[i16]> = decoded.samples.into();
+        let file = match sfx::read_audio(vfs, path, MAX_ASSET_BYTES) {
+            Ok(file) => file,
+            Err(error) => {
+                self.fail(path, error);
+                return None;
+            }
+        };
+        let samples = match file.codec {
+            AudioCodec::Ogg if stream => return Some(Fetched::Stream(file.bytes)),
+            // §3.4 item 2: effects, speech and narration decode whole, to
+            // mono at the mixer rate, bounded by `acm::MAX_SAMPLES`. A
+            // layer's failing Ogg never falls back to a lower `.acm`
+            // (§4 item 6).
+            AudioCodec::Ogg => vorbis::decode_to_mixer(&file.bytes, 1)
+                .map(Vec::into)
+                .map_err(|error| error.to_string()),
+            AudioCodec::Acm => acm::decode(&file.bytes)
+                .map(|decoded| {
+                    // SPEC-010 §3.7: a stream that fails at a block keeps
+                    // every block before it and plays them; the failure is
+                    // reported.
+                    if let Some(failure) = &decoded.failure {
+                        tracing::warn!(path, %failure, blocks = decoded.blocks, "sound truncated at a bad block");
+                    }
+                    decoded.samples.into()
+                })
+                .map_err(|error| error.to_string()),
+        };
+        match samples {
+            Ok(samples) => {
+                let samples: Arc<[i16]> = samples;
                 if self.samples + samples.len() > MAX_CACHED_SAMPLES {
                     self.cache.clear();
                     self.samples = 0;
                 }
                 self.samples += samples.len();
-                self.cache.insert(path.to_owned(), samples.clone());
-                Some(samples)
+                self.cache
+                    .insert(path.to_owned(), (file.codec, samples.clone()));
+                Some(Fetched::Pcm(samples))
             }
             Err(error) => {
-                tracing::warn!(path, %error, "sound unavailable");
-                self.failed.insert(path.to_owned());
+                self.fail(path, error);
                 None
             }
         }
+    }
+    /// Report a path that cannot play, once.
+    pub(crate) fn fail(&mut self, path: &str, error: impl std::fmt::Display) {
+        tracing::warn!(path, %error, "sound unavailable");
+        self.failed.insert(path.to_owned());
+    }
+    /// Whether `path` was reported as unplayable (tests).
+    #[cfg(test)]
+    pub(crate) fn failed(&self, path: &str) -> bool {
+        self.failed.contains(path)
     }
 }
 
@@ -828,7 +879,13 @@ impl MapPreview {
     /// A SPEC-010 effect: resolve the name through the lookup chain (with
     /// the owner's gender alias), decode, and play at the relative volume.
     fn play_effect(&mut self, name: &[u8], owner: Option<ObjectRef>) {
-        let Some(path) = self.host.effect_file(name, owner) else {
+        // Owner brief §3.1 item 3: each stem of the alias chain is present
+        // when its `.acm` is, or when a mod layer holds its `.ogg`.
+        let assets = &self.host.assets;
+        let found = self.host.effect_file_with(name, owner, |path| {
+            assets.available(path.as_bytes()) || sfx::layer_ogg(&*assets.vfs, path)
+        });
+        let Some(path) = found else {
             tracing::debug!(name = %String::from_utf8_lossy(name), "no effect file");
             return;
         };
@@ -878,16 +935,31 @@ impl MapPreview {
     }
     /// A library sound slot: the named file with its looping mode bit, at
     /// SPEC-010 §3.13's full library level (only master volume scales it).
+    /// A looping sound served by a mod layer's Ogg streams from a worker
+    /// (owner brief §3.4), looping by its loop comments (§3.5).
     fn play_library(&mut self, slot: usize, filename: &[u8], mode: i32) {
         let path = String::from_utf8_lossy(filename).replace('\\', "/");
-        if let Some(samples) = self.sounds.load(&*self.host.assets.vfs, &path) {
-            self.sync_volumes();
-            self.audio.play(
-                samples,
-                sfx::LIBRARY_LEVEL,
-                Channel::Library(slot),
-                mode & 1 != 0,
-            );
+        let looping = mode & 1 != 0;
+        match self.sounds.fetch(&*self.host.assets.vfs, &path, looping) {
+            Some(Fetched::Pcm(samples)) => {
+                self.sync_volumes();
+                self.audio
+                    .play(samples, sfx::LIBRARY_LEVEL, Channel::Library(slot), looping);
+            }
+            Some(Fetched::Stream(bytes)) => {
+                self.sync_volumes();
+                let started = self.audio.play_ogg_stream(
+                    &path,
+                    bytes,
+                    sfx::LIBRARY_LEVEL,
+                    Channel::Library(slot),
+                    looping,
+                );
+                if let Err(error) = started {
+                    self.sounds.fail(&path, error);
+                }
+            }
+            None => {}
         }
     }
     /// Audio follows the world: the speech's playback position reaches the
@@ -1114,6 +1186,8 @@ mod interface_tests;
 mod lit_palette_tests;
 #[cfg(test)]
 mod manifest_dialogue_tests;
+#[cfg(test)]
+mod ogg_audio_tests;
 #[cfg(test)]
 mod sfall_tests;
 #[cfg(test)]

@@ -506,6 +506,36 @@ impl VfsWorldAssets {
             .map(|catalog| catalog.diagnostics().to_vec())
             .unwrap_or_default()
     }
+    /// SPEC-024a §2.4 a head row past the served `art/heads/heads.lst`: the
+    /// resolved list's registered `[[art]]` row of category `heads` gives
+    /// the stem. A registered row names a file only, so it carries no
+    /// fidget counts: the head has none (`[0; 3]`, the SPEC-006 §3.11 safe
+    /// rule for a count of zero), and its fidget files are not probed. A
+    /// row no layer registers (or an empty gap row) is a missing head, as
+    /// before.
+    fn registered_head(&self, index: i32) -> Result<HeadDefinition, WorldError> {
+        let missing = || WorldError::Invalid("missing head".into());
+        if self
+            .registry
+            .art_rows(vault_formats::fid::HEAD_CATEGORY)
+            .next()
+            .is_none()
+        {
+            return Err(missing());
+        }
+        let catalog = self.art_catalog()?;
+        let token = catalog
+            .row_token(vault_formats::fid::HEAD_CATEGORY, index as u32)
+            .filter(|token| !token.is_empty())
+            .ok_or_else(missing)?;
+        let stem = std::str::from_utf8(token)
+            .map_err(|_| WorldError::Invalid("invalid head stem".into()))?;
+        Ok(HeadDefinition {
+            index: index as u16,
+            stem: stem.into(),
+            counts: [0; 3],
+        })
+    }
     /// What the mod layers register.
     pub fn registry(&self) -> &ModRegistry {
         &self.registry
@@ -1000,9 +1030,11 @@ impl WorldAssets for VfsWorldAssets {
             return Err(WorldError::Invalid("invalid head index".into()));
         }
         let list = self.list("art/heads/heads.lst", LstKind::Art)?;
-        let entry = list
-            .art_id(index as u32)
-            .ok_or_else(|| WorldError::Invalid("missing head".into()))?;
+        // The served list first; a row past it may be a mod layer's
+        // registered `[[art]]` heads row (SPEC-024a §2.4).
+        let Some(entry) = list.art_id(index as u32) else {
+            return self.registered_head(index);
+        };
         let stem = std::str::from_utf8(entry.name.as_deref().unwrap_or(b""))
             .map_err(|_| WorldError::Invalid("invalid head stem".into()))?;
         let first = entry

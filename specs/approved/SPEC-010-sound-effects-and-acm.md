@@ -17,6 +17,8 @@ Evidence comes from two sources:
 
 Compatibility tags follow project policy. **[Must-match]** marks behavior an implementation must reproduce exactly: decoded PCM, file layouts, name strings, and formulas. **[May-improve]** marks reference behavior that comes from memory-safety defects or unbounded loops. An implementation must not reproduce that behavior as undefined behavior; it must instead do what the tag text says (an explicit error, or a bounded result). Where a [May-improve] case never occurs in the corpus, this is stated.
 
+**Revision 2 (2026-12-01)** adds section 6, Ogg Vorbis audio in mod layers: the portable decoder, its refusals, the conversion to the mixer's format and the loop comments. It changes nothing in sections 1 to 5, and a session with no Ogg file in a layer decodes and plays exactly what it did. Section 6 is written by the implementing side on the owner's brief of 2026-12-01 (`docs/ogg-audio-streaming.md`), from public format documents only; its provenance and decisions are in sections 6.1 and 6.12.
+
 Out of scope: background-music streaming and fade control, the decoded-effect cache, and the script-opcode wrappers. Volume levels and their mapping to device attenuation are in section 3.13. Talking-head art selection, fidgets, and the phoneme-to-frame table are in SPEC-006 section 3.11; this document gives only the lip-sync timing that drives them. The wrappers are covered by SPEC-005 by opcode number (`0x80A3`, `0x80A5`, `0x813D`-`0x8142`); this document gives the name builders those opcodes call. Animation suffix letters are defined in SPEC-007 section 2.2, prototype layouts in SPEC-003, archive lookup in SPEC-008, and message sound fields in SPEC-002.
 
 ## 2. Binary Layout / Data Format (Byte Offset Tables)
@@ -673,3 +675,302 @@ Lip-sync verification: a research-side scan parsed all 1601 corpus `.LIP` files 
 The phoneme-to-frame table was checked against the 63 corpus speech FRMs: every one has 9 frames with zero per-frame offsets. Vectors LIP-A to LIP-C were stepped through the section 3.12 rule by a research-side model. The lip-sync text adds two plain-word linter warnings, both public `fallout.cfg` key names in the sound section: "initialize" and "speech".
 
 Update notes (2026-10-23): section 3.11 states that the on-screen test has no elevation condition, and gives the outlined and unreadable-art rectangles and the multi-hex distance adjustment. Section 3.12 points to the shared speech request of SPEC-006 §3.9, which `message_str` also uses. New section 3.13 gives every sound's level, the master-volume scaling, the hundredths-of-a-decibel attenuation and the movie-audio exception, with section 4.8 vectors. Section 1 no longer puts volume mapping out of scope. Net tags: +8 `[Must-match]`. `tools/spec_lint.py` gives 0 errors.
+
+Update notes (2026-12-01): Revision 2 adds section 6 (Ogg Vorbis audio in mod layers) with its own vectors (section 6.10) and decisions (section 6.12). Sections 1 to 5, their vectors and their tags are unchanged.
+
+## 6. Ogg Vorbis Audio in Mod Layers (Revision 2)
+
+### 6.1 Scope and Provenance
+
+**Provenance.** Author: the implementing side, 2026-12-01, as an owner instruction on the owner's brief of 2026-12-01 (`docs/ogg-audio-streaming.md`), whose section 8 recommendations are all taken. Source categories: public format specifications (RFC 3533, the Ogg encapsulation format; the Xiph.Org Vorbis I specification), the project's own approved specs, the owner's brief, and tool output (a stock encoder to make the fixtures, and two stock decoders' output to compare samples). No decoder's source was read, no game asset was used, and no reference executable is involved: the original games do not play Ogg Vorbis, so nothing in this section is a claim about them.
+
+**Tags in this section.** `[Must-match]`: must be exactly as stated, and leaves every session without an Ogg file in a layer exactly as before. `[Safe rule]`: what the engine does with data the base game never has; the rule is the engine's own, and is exact. `[May-improve]`: an implementation freedom that changes no stated result.
+
+**What this section covers.** The decoder and resampler in `vault_formats::vorbis`: which streams are accepted, every refusal, the conversion to 16-bit samples, the conversion to the mixer's format (section 3.6), the loop comments, and the rule that makes the output identical on every host. Which file a request reads, streaming, loops at play time, lip-sync and volume are the platform's part: section 6.13.
+
+**Module boundary.** `[Safe rule]` The decoder reads a byte slice. It opens no file, reads no clock, starts no thread, and has no dependency beyond the crate's own, so it compiles for `wasm32-unknown-unknown` (SPEC-023 §3.17) with the allow-list unchanged.
+
+### 6.2 Container: Ogg Pages and Packets
+
+A stream is a run of pages. Each page starts with a 27-byte header, little-endian, followed by its segment table and its body (RFC 3533):
+
+| Offset | Size | Field |
+| ---: | ---: | --- |
+| 0 | 4 | Capture pattern, the bytes `4F 67 67 53` |
+| 4 | 1 | Stream structure version, 0 |
+| 5 | 1 | Flags: bit 0 the first packet continues one from the page before, bit 1 first page of the stream, bit 2 last page of the stream |
+| 6 | 8 | Granule position, signed; -1 when no packet ends on the page |
+| 14 | 4 | Stream serial number |
+| 18 | 4 | Page sequence number |
+| 22 | 4 | Checksum |
+| 26 | 1 | Segment count N |
+| 27 | N | Segment table: one length byte per segment |
+
+The body is the segments end to end. A packet is a run of segments that ends with the first one shorter than 255 bytes; a packet may continue on the next page.
+
+**Checksum.** The 32-bit CRC with generator `0x04C11DB7`, start value 0, most significant bit first, no bit reflection and no final inversion, over the whole page with bytes 22-25 taken as zero. Its value for the nine ASCII bytes `123456789` is `0x89A1897F`.
+
+**Refusals.** `[Safe rule]` Each is `OggError::Page` with the page's byte offset, unless stated:
+
+1. the page does not start with the capture pattern (this includes an empty input), or the input ends inside the 27-byte header;
+2. the version is not 0;
+3. the segment table or the body runs past the input;
+4. the checksum does not match;
+5. the first page of the input is not flagged as the first page of a stream, or a later page with the same serial is;
+6. a page's serial differs from the first page's. If that page is flagged as a first page, the refusal is `OggError::Unsupported` (a multiplexed or chained stream) instead;
+7. a page's sequence number is not the previous page's plus one;
+8. a page's continuation flag disagrees with whether the previous page ended inside a packet;
+9. a granule position below -1, or one lower than an earlier page's (-1 is skipped in the comparison);
+10. the stream ends inside a packet;
+11. bytes follow the page flagged last: `OggError::Unsupported` when they start with the capture pattern (a chained stream), otherwise a page error at their offset.
+
+A stream whose final page is not flagged last ends at the end of the input. `[Safe rule]`
+
+### 6.3 Headers and Accepted Streams
+
+The first three packets are the Vorbis I identification, comment and setup headers. `[Safe rule]`
+
+**Accepted.** One logical Vorbis I stream with 1 or 2 channels at 8,000 to 192,000 Hz, floors of type 1, residues of types 0, 1 and 2, codebooks with ordered or listed (dense or sparse) lengths and value tables of lookup types 0, 1 and 2, mappings with any number of submaps and coupling steps, and both block sizes from 64 to 8,192.
+
+**Refused as `OggError::Unsupported`:**
+
+- a first packet that is not a Vorbis identification header (another codec);
+- 3 or more channels, or a rate outside 8,000-192,000 Hz;
+- floor type 0. No current encoder writes it, and its curve needs transcendental functions the determinism rule (section 6.7) would have to fix; a later revision may add it;
+- a setup header whose codebooks declare more than 1,048,576 entries in total. The format allows 2^24 per codebook, which a few bytes of an ordered length list can ask for;
+- multiplexed and chained streams (section 6.2).
+
+**Refused as `OggError::Header`:** a missing or truncated header packet; a Vorbis version other than 0; 0 channels; a rate of 0; a block size outside 64-8,192, or a short block larger than the long one; an unset framing bit in any header; and a setup header the Vorbis I specification calls undecodable:
+
+- a codebook without its sync pattern, with a lookup type above 2, or with 0 dimensions;
+- codeword lengths that ask for more codewords than exist, or that leave part of the code tree unused, except for a codebook with exactly one used entry;
+- a time-domain placeholder, mapping type, mode window type or mode transform type that is not 0;
+- a floor type above 1, a floor with more than 65 points, or two floor points at one position;
+- a residue type above 2;
+- a codebook, floor, residue, submap or mapping number that does not exist, or a coupling step that names a channel twice or one that does not exist;
+- a residue stage that uses a codebook with no value table, or a residue class book with fewer entries than `classes ^ dimensions`.
+
+The channel count is checked before the Vorbis limits on it: 0 channels is a header error, 3 is unsupported.
+
+**Codewords.** Each used entry, in order, takes the lowest-valued free codeword of its length; codewords are read one bit at a time from the first bit. A codebook with exactly one used entry is read as a codeword of no bits. `[Safe rule]`
+
+### 6.4 Audio Packets
+
+Audio packets decode as the Vorbis I specification states: mode number and window flags, one floor curve per channel, the residue of each submap, inverse coupling from the last step to the first, the product of floor and residue, the inverse modified discrete cosine transform, the window, and the overlap-add with the previous block. A block of size `n` after a block of size `p` yields `p / 4 + n / 4` frames; the first audio packet yields none. The points this engine fixes where the format leaves a choice or the data may be damaged: `[Safe rule]`
+
+1. A packet whose first bit is 1 is not audio. It is passed over and yields nothing.
+2. A packet that ends before its mode number or window flags, or that names a mode that does not exist, is `OggError::Packet` with the packet's number in the stream (the identification header is packet 0) and stops the stream there.
+3. A packet that ends inside a floor decodes as silence for every channel; the block still overlaps its neighbours.
+4. A packet that ends inside the residue keeps the values read so far.
+5. A codeword read from a codebook with no used entry is `OggError::Packet`.
+6. A floor amplitude outside its range is clamped to the range, and a residue vector that would write past its partition is cut at the partition's end.
+7. An unused floor makes its channel's block silent, whatever the residue holds.
+8. The window of a long block beside a short one uses the short slope centred on the quarter points, as the format states; the flags are read from the packet and not checked against the neighbours.
+
+### 6.5 Length, Trimming and Seeking
+
+The reader walks every packet header once when it opens a stream, reading only the mode number of each, so it knows the block sizes without decoding. With `decoded` the frames the packets decode to: `[Safe rule]`
+
+1. **Start.** The first audio page is the page on which the first audio packet ends. If it is not the last page and carries a granule position `g`, and its packets decode to `d` frames, then decoded frame 0 has granule position `g - d`. When that is negative, the first `d - g` frames are dropped. When it is positive the stream simply starts late; nothing is dropped. A stream with one audio page starts at 0.
+2. **End.** If the last packet's page carries a granule position `G`, the stream ends at granule position `G`: frames at or past it are dropped (Vorbis I end truncation). A granule position past the decoded frames changes nothing.
+3. `total_frames` is the count left after both trims. A 0-frame stream (headers only, or one audio packet) is valid and gives no samples.
+4. When the walk meets damage (any refusal of section 6.2 or 6.4 rule 2), `total_frames` is `None`, except that an `Unsupported` refusal refuses the stream at once. Reading such a stream gives the frames before the damage, then the error on the next call and on every call after it. A whole-file decode of it is an error.
+5. **Granule positions of other pages** are checked only for order (section 6.2 item 9).
+6. **Seek** is exact: after `seek(n)`, the frames read are those a read from the start gives from frame `n` on, sample for sample. A seek at or past the end leaves the stream at its end. `[May-improve]` The engine walks packet headers from the first audio packet and decodes from the packet before the one that holds the frame; a page-level bisection, or an index, would give the same samples sooner.
+
+### 6.6 Sample Conversion
+
+A decoded sample `x` becomes `clamp(round(x x 32767), -32768, 32767)`, with halves rounded away from zero. The product is computed in single precision. A value that is not a number gives 0. `[Safe rule]`
+
+### 6.7 Determinism
+
+One file decodes to the same samples on every host and on `wasm32`. `[Safe rule]`
+
+1. Every sample operation is a single-precision addition, subtraction or multiplication, done one at a time in a fixed order. No fused multiply-add is used.
+2. No platform maths routine is called. The floor amplitude table is 256 constants: entry `i` is `exp((i - 255) x 0.546875 x 0.11512925)` written to eight significant digits, as the Vorbis I specification lists it. Sines and cosines for the window and transform tables come from one fixed polynomial evaluated in double precision with additions, multiplications and divisions only (the power series of sine and cosine to 11 terms on `0..pi/4`, reflected for larger angles), and each table value is rounded once to single precision.
+3. Codebook values are `multiplicand x delta + minimum + previous`, in that order, in single precision.
+4. The inverse transform of a block of `n` samples is `y[t] = sum over k of X[k] x cos(pi / m x (t + 1/2 + m/2) x (k + 1/2))` for `m = n / 2`. The engine computes it through a radix-2 complex transform of `n / 4` points with fixed tables. `[May-improve]` Another algorithm may replace it only together with new goldens (section 6.10), since its rounding differs.
+5. Everything after the 16-bit conversion is integer arithmetic.
+
+The vectors are checked two ways: by tolerance against the tone or the format's definition, and exactly against the engine's own goldens.
+
+### 6.8 Conversion to the Mixer's Format
+
+Every Ogg source is converted before mixing to mono (effects, speech, narration) or stereo (music) at 22,050 Hz, matching section 3.6. `[Safe rule]`
+
+1. **Channels first.** Stereo to mono is `trunc((left + right) / 2)`. Mono to stereo duplicates the sample. Equal counts pass through.
+2. **Then the rate.** Output frame `n` reads source position `p = n x rate / 22050`. With `i = floor(p)` and `f = floor((n x rate mod 22050) x 2^32 / 22050)`, the frame is `s[i] + trunc((s[i + 1] - s[i]) x f / 2^32)` per channel, where `s[i + 1]` past the end is `s[i]`. `p` is computed from `n` each time, so no error accumulates and a conversion restarted at any output frame gives the same samples.
+3. The output has `ceil(frames x 22050 / rate)` frames.
+4. `decode_to_mixer` refuses a stream whose output would exceed `MAX_SAMPLES` (33,554,432 samples, all channels together) with `OggError::TooLong`, before decoding when the length is known. An output channel count other than 1 or 2 is `Unsupported`.
+5. `MixerResampler` is the same conversion fed in pieces, and `MixerStream` is the reader and the conversion together with an exact seek in mixer frames (it seeks the reader to source frame `floor(n x rate / 22050)`). Both give exactly the samples of `decode_to_mixer`, in any chunk sizes. Streaming has no length limit.
+
+### 6.9 Loop Comments
+
+The comment header's entries are `NAME=value`. Three names are read, without regard to ASCII case; a value is one or more ASCII digits, a decimal count of source frames that fits 64 bits. `[Safe rule]`
+
+1. `LOOPSTART` gives the loop's first frame. `LOOPLENGTH` gives its length, or `LOOPEND` its end (one past its last frame). With both, `LOOPLENGTH` is read. Of a repeated name, the first is read.
+2. `LOOPSTART` alone loops from that frame to the end of the stream; `LOOPSTART=0` alone is the whole stream.
+3. With no such comment there is no loop point, and a looping request repeats the whole stream.
+4. The comments are present but not honoured, with one stated reason, when: a value is not such a number (a sign, a fraction, a space, a letter, nothing, or too large); a length or end comes without `LOOPSTART`; the end is at or before the start; a point is past the end of the stream; the stream's length is unknown (section 6.5 rule 4); or the loop is shorter than one mixer frame. `VorbisInfo` then carries no loop values, and `loop_points` returns the reason, so the caller can report it once and loop from frame 0.
+5. In mixer frames the loop is `floor(start x 22050 / rate)` to `floor(end x 22050 / rate)`; a loop to the end of the stream ends at the converted stream's length (section 6.8 rule 3).
+
+### 6.10 Synthetic Vectors
+
+Each fixture is a tone computed from its parameters (sample `n` is `amplitude x sin(2 x pi x hz x n / rate)`), written as 16-bit PCM and encoded with a stock Vorbis I encoder; the encoded bytes are committed as offset-addressed hex under `tests/fixtures/sound/vorbis/`, and the fixture module states the command. No game audio is used.
+
+| Vector | Stream | Frames | Bytes |
+| --- | --- | ---: | ---: |
+| A | 440 Hz, amplitude 0.5, mono, 22,050 Hz, quality 10 | 2,205 | 4,336 |
+| B | the same tone, mono, 44,100 Hz, quality 10 | 4,410 | 5,508 |
+| C | stereo, 22,050 Hz, left as A and right silent, quality 10 | 2,205 | 4,184 |
+| D | 330 Hz, amplitude rising 0.1 to 0.6, mono, 22,050 Hz, quality 0, with `LOOPSTART=11025` and `LOOPLENGTH=5512` | 22,050 | 4,599 |
+| Speech | 220 Hz, amplitude 0.4, mono, 22,050 Hz, quality 2 | 11,025 | 4,077 |
+| Click | 440 Hz, amplitude 0.2, plus 0.7 with alternating sign on frames 3000-3015, mono, 22,050 Hz, quality 4 | 6,615 | 4,094 |
+
+**Vector A.** 1 channel, 22,050 Hz, 2,205 frames; its packets decode to 2,688 frames and the last page's granule position cuts them to 2,205. `decode_to_mixer(A, 1)` gives 2,205 samples. Sample 0 is within 64 of 0, the sample at frame 12 within 1,024 of 16,384, the RMS within 5% of 11,585, and every sample within 1,024 of the tone.
+
+**Vector B.** `decode_to_mixer(B, 1)` gives `ceil(4410 x 22050 / 44100)` = 2,205 samples, each within 1,024 of vector A's at the same index, and each equal to source frame `2n`.
+
+**Vector C.** `decode_to_mixer(C, 1)` gives 2,205 samples within 1,024 of half of vector A's; `decode_to_mixer(C, 2)` gives 4,410 samples whose right samples are within 64 of 0; each mono sample is the truncated mean of its stereo frame.
+
+**Vector D.** `loop_start` 11025, `loop_length` 5512, loop points 11025 to 16537 in mixer frames. Played looping for two seconds: frames 0-22049 are the stream, and frame `22050 + k` is stream frame `11025 + (k mod 5512)`.
+
+**Click.** The blocks are long, then three short ones around the click, then long: both window transitions.
+
+**Exact goldens.** The fingerprint is 64-bit FNV-1a (offset basis `0xCBF29CE484222325`, prime `0x100000001B3`) over the samples' little-endian bytes, of the stream at its own rate and channel count:
+
+| Stream | Samples | Fingerprint |
+| --- | ---: | --- |
+| A | 2,205 | `0xC58FE7368C3E36A5` |
+| B | 4,410 | `0x0D2953F5DC1617DB` |
+| C | 4,410 | `0x5D3E867FE2051DB2` |
+| D | 22,050 | `0x19547858DBAD55A6` |
+| Speech | 11,025 | `0xE1C273EB600AA9B7` |
+| Click | 6,615 | `0x630789ADCC0B3F40` |
+| `decode_to_mixer(B, 2)` | 4,410 | `0xD53AF64A321F013D` |
+
+Vector A begins -5, 2045, 4060, 6012, 7868, 9601, 11183, 12588, 13796, 14787, 15547, 16063, 16327, 16332, 16083, 15582.
+
+**Vector F (refused).** The four bytes `4F 67 67 54`: a page error at offset 0. Vector A with byte 22 changed: a page error at offset 0, checksum mismatch. Vector A with byte 39 (the channel count) set to 0 and the first page's checksum made good: a header error. The same with 3: `Unsupported`.
+
+**Vector G (written by hand).** A mono stream at 8,000 Hz with both block sizes 64, built bit by bit from the format: a class book of two one-bit entries; a codebook of four two-bit entries of 2 dimensions with lookup type 2, minimum -3/512, delta 1/512 and multiplicands 0-7; a codebook of four two-bit entries of 2 dimensions with lookup type 1, delta 1/512, running sums and multiplicands 1 and 3; a floor of two points at 0 and 32, both coded 255, which is a curve of 1.0; one residue over 0-32 in partitions of 8, with two classes, of which class 0 uses the second codebook in pass 0 and the third in pass 1. Five packets with different class layouts give 128 frames, of which the page keeps 120. For residue types 0, 1 and 2 in turn, every sample is within 1 of the value the definitions give: the spectrum the codewords spell, the transform of section 6.7 rule 4 evaluated term by term in double precision, the window `sin(pi / 2 x sin^2((t + 1/2) / 64 x pi))`, the overlap-add and the conversion of section 6.6.
+
+**Resampler vectors** (mono unless stated; input, rate, output):
+
+| Input | Rate | Output |
+| --- | ---: | --- |
+| 1, -2, 3 | 22,050 | 1, -2, 3 |
+| 0, 10, 20, 30, 40 | 44,100 | 0, 20, 40 |
+| 0, 100, -100 | 11,025 | 0, 50, 100, 0, -100, -100 |
+| 0, 5, -2, 7 | 33,075 | 0, 2, 7 |
+| 0, 22050 | 8,000 | 0, 7999, 15999, 22050, 22050, 22050 |
+| stereo (3, 4), (-3, -4), (32767, 32767) to mono | 22,050 | 3, -3, 32767 |
+| 7, -8 to stereo | 22,050 | 7, 7, -8, -8 |
+| stereo (0, 100), (10, 0) to stereo | 11,025 | (0, 100), (5, 50), (10, 0), (10, 0) |
+| stereo (1, 2), (9, 10) to mono | 11,025 | 1, 5, 9, 9 |
+
+In the fourth row frame 1 is `5 + trunc(-7 / 2)` = 2: truncation toward zero. In the fifth, the 32-bit fraction of `8000 / 22050` is rounded down, so `22050 x f / 2^32` truncates to 7999.
+
+**Loop vectors** (comments, stream frames, rate: source start, source length, mixer loop):
+
+| Comments | Frames | Rate | Result |
+| --- | ---: | ---: | --- |
+| `LOOPSTART=0` | 100 | 22,050 | 0, none, 0-100 |
+| `LOOPSTART=10`, `LOOPLENGTH=20` | 100 | 22,050 | 10, 20, 10-30 |
+| `loopend=100`, `LoopStart=10` | 100 | 22,050 | 10, 90, 10-100 |
+| `LOOPSTART=1001`, `LOOPLENGTH=2002` | 4,410 | 44,100 | 1001, 2002, 500-1501 |
+| `LOOPSTART=3` | 4,411 | 44,100 | 3, none, 1-2206 |
+| `LOOPSTART=100`, `LOOPEND=200` | 8,000 | 8,000 | 100, 100, 275-551 |
+| `LOOPSTART=-1`; `LOOPSTART=1.5`; `LOOPSTART=` | 100 | 22,050 | not honoured: not a number |
+| `LOOPSTART=50`, `LOOPEND=50` | 100 | 22,050 | not honoured: end at or before start |
+| `LOOPSTART=50`, `LOOPLENGTH=51` | 100 | 22,050 | not honoured: past the end |
+| `LOOPLENGTH=5` | 100 | 22,050 | not honoured: no `LOOPSTART` |
+
+**Fuzzing.** The `ogg` target of the `fuzz/` workspace runs `decode_to_mixer` for one and two output channels and a seek on arbitrary bytes, with these streams as seeds. `[Safe rule]`
+
+### 6.11 Required Tests
+
+`vorbis_tests` in `vault-formats` holds the vectors above, and also: truncation of vector A at every byte length (an error each time, except at the end of the header pages, which is a 0-frame stream); every byte of the setup and audio pages of three streams changed in turn with the checksum made good, and every bit of vector G's, without a panic; every page refusal of section 6.2; a damaged last page (the frames before it, then the error); end truncation, start trimming and a late start by granule position; seek exactness on four streams; reads in any chunk sizes; the stream and whole-file conversions agreeing, with seeks; the `TooLong` refusal; and the setup refusals of section 6.3 on hand-written headers.
+
+### 6.12 Decisions
+
+| # | Decision | Kind | Reason |
+| --- | --- | --- | --- |
+| D-1 | The decoder is written by hand in `vault-formats`, with no new dependency | Owner instruction (brief of 2026-12-01, question 1) | Keeps the crate dependency-free and the wasm allow-list unchanged |
+| D-2 | Output is bit-identical within this engine, checked by tolerance against the format and exactly against the engine's own goldens | Owner instruction (brief of 2026-12-01, question 4) | A speech's length and samples reach the dialogue head, so two hosts must agree |
+| D-3 | Loop comments are `LOOPSTART`, `LOOPLENGTH` and `LOOPEND` only, names without regard to case, decimal values | Owner instruction (brief of 2026-12-01, question 7) | The names common tools write |
+| D-4 | One logical stream of 1 or 2 channels at 8,000-192,000 Hz; chained, multiplexed and other-codec streams are `Unsupported`; no Opus or FLAC | Owner instruction (brief of 2026-12-01, section 3.2 and question 8) | The mixer has no use for more |
+| D-5 | Samples convert by `clamp(round(x x 32767))`, halves away from zero; the resampler is the 32.32 integer rule of section 6.8 | Owner instruction (brief of 2026-12-01, sections 3.2 and 3.3) | Stated by the brief |
+| D-6 | Floor type 0 is refused as `Unsupported` | Implementing-side default | No current encoder writes it; its curve needs cosines and an arctangent per packet, which the determinism rule would have to fix first |
+| D-7 | The tables come from 256 constants and a fixed double-precision polynomial, never from a platform maths routine | Implementing-side default | Platform `sin`, `cos`, `exp` and `pow` are not guaranteed identical between hosts and `wasm32` |
+| D-8 | A codebook with one used entry is read as a codeword of no bits | Implementing-side default | The Vorbis I specification's wording for that case; no stock encoder was seen to write one, so no fixture covers it |
+| D-9 | Codeword lengths that leave part of the code tree unused are refused, except in D-8's case | Implementing-side default | The Vorbis I specification calls such a codebook an error |
+| D-10 | Codebooks are limited to 1,048,576 entries in a setup header | Implementing-side default | Bounds memory against a header of a few bytes; stock encoders use a few tens of thousands |
+| D-11 | The page rules are strict: sequence gaps, a wrong continuation flag, a missing first-page flag and bytes after the last page are refusals | Implementing-side default | A gap would decode as a click or as wrong frames; a refusal is reported once, as an unreadable ACM is |
+| D-12 | A packet that is not audio is passed over; a packet too short for its mode header stops the stream with an error | Implementing-side default | The first is harmless by the format; the second leaves the block size unknown, so the stream's length would be too |
+| D-13 | A packet that ends inside a floor is silence for all channels; one that ends inside the residue keeps what it read | Implementing-side default | The Vorbis I specification's end-of-packet rules as the implementing side reads them |
+| D-14 | Granule positions place the stream only on the first audio page (start trim) and on the last page (end truncation); elsewhere only their order is checked | Implementing-side default | The frame count is taken from the packets themselves, which is exact and needs no trust in the pages |
+| D-15 | `total_frames` is found when the stream is opened by walking packet headers; damage found then is reported when playback reaches it, and `Unsupported` at once | Implementing-side default | Gives speech its exact length before it starts, and lets a stream that fails partway play up to the damage (brief section 4 item 7) |
+| D-16 | Seek restarts from the first audio packet, walks headers, and decodes from one packet before the target | Implementing-side default | Exact without an index; the brief leaves a faster search as a freedom |
+| D-17 | Channel conversion comes before the rate conversion | Implementing-side default | The brief states both rules and not their order; this order halves the work for stereo effects |
+| D-18 | With both `LOOPLENGTH` and `LOOPEND`, the length is read; of a repeated name, the first; `LOOPSTART` alone with a value above 0 loops from there to the end; a length or end without `LOOPSTART` is not honoured | Implementing-side default | The brief does not say; each choice is the least surprising one |
+| D-19 | A loop point is "past the end" when it is above the stream's frame count; an end equal to the count is allowed | Implementing-side default | `LOOPEND` is one past the last frame, so the count itself is the natural end |
+| D-20 | Vector A is encoded at quality 10 | Implementing-side default | At quality 8 the same encoder gave 110 for sample 0, outside the brief's bound of 64; at 10 it gives -5 |
+
+### 6.13 Platform: Lookup, Streaming, Loop Playback, Lip-Sync and Volume
+
+This subsection is `vault-platform`'s part, with the lookup rule itself in `vault_formats::sfx` (`read_audio`).
+
+**Lookup (vector E).**
+
+1. `[Safe rule]` Every audio request names an `.acm` path: an effect (each attempted stem of the section 3.9 alias chain), dialogue speech (including the stem a lip file stores), narration, city and map music, and a library sound name ending `.acm`. The mod layers are searched from the highest down. In each layer the `.acm` file wins, then the file with the same stem and `.ogg`. The first layer holding either serves the request.
+2. `[Must-match]` With neither in any layer, the path is read exactly as before this revision. The base data is never searched for `.ogg`, so a session with no layer, or with no `.ogg` in any layer, reads the bytes it read before.
+3. `[Safe rule]` A library sound name that already ends `.ogg` is read as named, from layers only.
+4. `[Must-match]` Case folds as for every `VfsPath`. A folder layer and a layer in memory (SPEC-023 section 3.4) behave alike.
+5. `[Safe rule]` Only an absent file lets the search go on to a lower layer. Any other read failure of a layer is reported and ends the request.
+6. `[Must-match]` Movies keep their own audio; nothing here changes `.mve` playback.
+
+**Effects, speech and narration.** `[Safe rule]` An Ogg file for one of these is decoded whole to mono 16-bit samples at 22,050 Hz (`decode_to_mixer` with one output channel, bounded by `acm::MAX_SAMPLES`) before it starts, at the point where an ACM file is decoded. `[Must-match]` It then plays as a decoded ACM voice does: the same channel, the four-effect limit of section 3.6, and the levels of section 3.13 scaled by master volume.
+
+**Streaming.**
+
+1. `[Safe rule]` Music (stereo; a mono stream is duplicated) and looping library sounds (mono) stream. A worker thread decodes into a ring of 2 seconds of mixer frames, 88,200 samples for stereo and 44,100 for mono, and the output callback drains the ring without ever blocking.
+2. `[Safe rule]` An underrun plays silence for the missing frames with the voice's clock held, so late frames still play in order. It is logged once per track.
+3. `[Safe rule]` The whole-file cache of decoded music is not used for Ogg music. Memory per streamed track is the ring and the decoder's tables.
+4. `[Safe rule]` A voice that is stopped or replaced stops its worker before the next decoded chunk.
+5. `[Must-match]` The mixer's own resampling to the device rate and its gain code are unchanged; a streamed voice and a decoded voice of the same samples give the same output.
+
+**Loops.**
+
+1. `[Must-match]` A looping request with no loop comment loops the whole stream from frame 0, as ACM music does.
+2. `[Safe rule]` With valid loop points (section 6.9), the whole stream plays once, and then `[start, end)` repeats, in mixer frames. This is vector D's reading (section 6.10).
+3. `[Safe rule]` Loop comments that cannot be honoured give one diagnostic, and the track loops from frame 0.
+4. `[Safe rule]` A request that is not looping ignores the comments. Loop comments apply to looping library sounds as well as music.
+
+**Failures.**
+
+1. `[Safe rule]` A file whose headers fail plays nothing and is reported once per path, as an unreadable ACM file is. A layer's failing `.ogg` never falls back to a lower layer's `.acm`.
+2. `[Safe rule]` A stream that fails partway stops after its last good frame, with one diagnostic; a looping track then stops rather than restarting.
+3. `[Safe rule]` A stream of 0 frames plays nothing and counts as finished at once.
+
+**Lip-sync.**
+
+1. `[Safe rule]` An Ogg speech uses its `.LIP` file exactly as section 3.12 says. Marker positions are bytes of the converted mono 22,050 Hz stream, and the speech position and the speech's end come from the exact converted sample count.
+2. `[Must-match]` Without a `.LIP` file, the speech plays as one phoneme 0.
+3. `[Safe rule]` The audio stem a lip file stores is looked up by the lookup rule above, so a `.LIP` may name an Ogg-backed stem. The `.LIP` file itself is found by the ordinary layered lookup.
+
+**Determinism.** `[Must-match]` Audio output never changes `state_hash`, `combat_hash`, the checkpoint stream, saves or the replay digest. A replay runs no device, so a speech never starts there and the rule in force before this revision applies whatever the codec.
+
+**Decisions of this subsection.**
+
+| # | Decision | Kind | Reason |
+| --- | --- | --- | --- |
+| D-21 | Layers only: the base data is never searched for `.ogg` | Owner instruction (brief of 2026-12-01, question 3) | The base game cannot change by accident |
+| D-22 | The ring holds 2 seconds of mixer frames | Owner instruction (brief of 2026-12-01, question 6) | Covers a slow worker on small devices |
+| D-23 | A replay keeps the earlier speech rule; modelling speech length in a replay is a separate change | Owner instruction (brief of 2026-12-01, question 5) | It would apply to ACM and Ogg alike |
+| D-24 | With loop points, the whole stream plays once before `[start, end)` repeats | Implementing-side default | The brief's vector D states it; the brief's section 3.5 item 2 can also be read as jumping back on first reaching the loop's end, so the owner may want to confirm |
+| D-25 | Ogg effects and speech decode at the point where ACM ones do, not on a separate worker | Implementing-side default | Speech start timing stays as it is for ACM |
+| D-26 | An underrun holds the voice's clock and skips nothing | Implementing-side default | Music keeps its order; a movie stream, which must stay in step with frames, resyncs instead |
+| D-27 | A `.LIP` file is found by the ordinary layered lookup, in whatever layer holds it | Implementing-side default | It is how every other file of a layer is found |
+| D-28 | Loop comments also apply to looping library sounds | Implementing-side default | One loop rule for every streamed voice |
+| D-29 | A talking head from a registered `[[art]]` row of category `heads` (SPEC-024a section 2.4) has fidget counts of 0 and no fidget files are probed | Implementing-side default | The row has a file name and no counts; a count of 0 is the case SPEC-006 section 3.11 already defines, so no new draw rule is needed. The owner may want a way to give counts |

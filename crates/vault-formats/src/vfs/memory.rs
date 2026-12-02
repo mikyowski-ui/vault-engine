@@ -375,6 +375,16 @@ impl Vfs for MemoryProvider {
     fn layer_manifests(&self) -> Result<Vec<(String, Vec<u8>)>, VfsError> {
         self.layered.layer_manifests()
     }
+    fn read_first_in_layers(
+        &self,
+        candidates: &[&str],
+        max_bytes: usize,
+    ) -> Option<Result<super::LayerRead, VfsError>> {
+        self.layered.read_first_in_layers(candidates, max_bytes)
+    }
+    fn layers_hold(&self, path: &str) -> bool {
+        self.layered.layers_hold(path)
+    }
 }
 
 /// The three archive names of a drop.

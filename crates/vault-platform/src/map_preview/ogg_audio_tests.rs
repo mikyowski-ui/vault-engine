@@ -1,0 +1,591 @@
+//! Owner brief `docs/ogg-audio-streaming.md` on the desktop: a mod layer's
+//! Ogg effects, library sounds and talking-head speech (with its `.lip`),
+//! through the world's requests, against the base game's ACM behaviour.
+//! Audio is mixed by hand at the mixer rate, so the speech clock the head
+//! reads is deterministic (as in `tests.rs`'s talk tests).
+use super::test_support::{interactive, synthetic_corpus};
+use super::*;
+use crate::{config::ModList, preview::PreviewArgs};
+use std::path::Path;
+use vault_core::ui::cursor::Mode;
+use vault_fixtures::vorbis as ogg;
+use vault_formats::{ByteSource, LocalDirProvider, MemoryDir, MemoryMount, vorbis};
+
+/// Write `(path, bytes)` files under `root`.
+fn write(root: &Path, files: &[(&str, Vec<u8>)]) {
+    for (path, bytes) in files {
+        let file = root.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, bytes).unwrap();
+    }
+}
+
+/// Every file under `root`, by its path relative to `root`.
+fn tree(root: &Path) -> MemoryDir {
+    let mut found = Vec::new();
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                pending.push(path);
+                continue;
+            }
+            let relative = path
+                .strip_prefix(root)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .replace('\\', "/");
+            found.push((
+                relative,
+                ByteSource::new(std::fs::read(&path).unwrap()).unwrap(),
+            ));
+        }
+    }
+    MemoryDir::new(found).unwrap()
+}
+
+/// The corpus at `base` with the layer at `layer`: a folder layer mounted
+/// from a path list, as the desktop mounts it, or an in-memory layer
+/// (SPEC-023 §3.4).
+fn mount(base: &Path, layer: &Path, memory: bool) -> Arc<dyn Vfs> {
+    if memory {
+        Arc::new(
+            MemoryMount {
+                loose: Some(tree(base)),
+                layers: vec![("mods/voices".into(), tree(layer))],
+                ..Default::default()
+            }
+            .mount()
+            .unwrap(),
+        )
+    } else {
+        let vfs: Arc<dyn Vfs> = Arc::new(LocalDirProvider::mount(base).unwrap());
+        PreviewArgs::mount_mods(vfs, &ModList::Paths(vec![layer.to_path_buf()])).unwrap()
+    }
+}
+
+/// The synthetic map over `vfs` with a detached mixer.
+fn session(vfs: Arc<dyn Vfs>) -> (MapPreview, Arc<std::sync::Mutex<crate::audio::Mixer>>) {
+    let mut preview = MapPreview::load(
+        vfs,
+        "maps/synthetic.map",
+        "english",
+        Some("premade/synthetic.gcd"),
+        1,
+    )
+    .unwrap();
+    let (audio, mixer) = AudioHandle::detached();
+    preview.audio = audio;
+    preview.image().unwrap();
+    (preview, mixer)
+}
+
+fn effect(name: &[u8]) -> WorldEffect {
+    WorldEffect::SoundEffect {
+        name: name.to_vec(),
+        owner: None,
+    }
+}
+
+/// What `channel` plays over the next `frames` mono output frames.
+fn heard(mixer: &std::sync::Mutex<crate::audio::Mixer>, frames: usize) -> Vec<f32> {
+    let mut out = vec![0.0; frames];
+    mixer.lock().unwrap().fill(&mut out, 1, acm::MIXER_RATE);
+    out
+}
+
+/// What a decoded mono voice of `samples` plays at `level` on `channel`
+/// under `preview`'s master volume.
+fn reference(
+    preview: &MapPreview,
+    samples: Vec<i16>,
+    level: i32,
+    channel: Channel,
+    frames: usize,
+) -> Vec<f32> {
+    let mut mixer = crate::audio::Mixer::default();
+    mixer.set_master(preview.volumes.master);
+    assert!(mixer.play(samples.into(), level, channel, false));
+    let mut out = vec![0.0; frames];
+    mixer.fill(&mut out, 1, acm::MIXER_RATE);
+    out
+}
+
+/// Sections 3.1, 3.3 and 3.7: a layer's Ogg effect decodes whole to mono at
+/// the mixer rate and plays on the effect channel at the ACM effect's
+/// level; the four-effect limit counts it; a §3.9 alias stem found only as
+/// a layer's `.ogg` resolves.
+#[test]
+fn layer_ogg_effects_play_as_mono_effects_at_the_acm_level() {
+    let corpus = synthetic_corpus();
+    write(
+        corpus.path(),
+        &[("sound/sfx/IB1P1XX1.ACM", sound_fixture::acm('A'))],
+    );
+    // The base game's ACM effect, for its level.
+    let (mut plain, plain_mixer) =
+        session(Arc::new(LocalDirProvider::mount(corpus.path()).unwrap()));
+    plain.host.world.effects.push_back(effect(b"IB1P1XX1"));
+    plain.image().unwrap();
+    let acm_level = plain_mixer.lock().unwrap().level(Channel::Effect);
+    assert!(acm_level.is_some());
+    for memory in [false, true] {
+        let layer = tempfile::tempdir().unwrap();
+        write(
+            layer.path(),
+            &[
+                // Stereo, left a tone: mixed to mono.
+                ("sound/sfx/ib1p1xx1.ogg", ogg::tone_stereo_left()),
+                // 44,100 Hz: resampled.
+                ("sound/sfx/mamtntan.ogg", ogg::tone_mono_44100()),
+            ],
+        );
+        let (mut preview, mixer) = session(mount(corpus.path(), layer.path(), memory));
+        preview.host.world.effects.push_back(effect(b"IB1P1XX1"));
+        preview.image().unwrap();
+        assert_eq!(mixer.lock().unwrap().level(Channel::Effect), acm_level);
+        let samples = vorbis::decode_to_mixer(&ogg::tone_stereo_left(), 1).unwrap();
+        assert_eq!(samples.len(), 2205);
+        let level = acm_level.unwrap();
+        assert_eq!(
+            heard(&mixer, 2300),
+            reference(&preview, samples, level, Channel::Effect, 2300),
+            "memory {memory}"
+        );
+        assert!(!mixer.lock().unwrap().playing(Channel::Effect));
+        // MALIEUAN aliases to MAMTNTAN, which only the layer's Ogg holds.
+        preview.host.world.effects.push_back(effect(b"MALIEUAN"));
+        preview.image().unwrap();
+        let samples = vorbis::decode_to_mixer(&ogg::tone_mono_44100(), 1).unwrap();
+        assert_eq!(samples.len(), 2205, "ceil(4410 x 22050 / 44100)");
+        assert_eq!(
+            heard(&mixer, 2300),
+            reference(&preview, samples, level, Channel::Effect, 2300)
+        );
+        // At most four effects, Ogg ones included.
+        for _ in 0..5 {
+            preview.host.world.effects.push_back(effect(b"IB1P1XX1"));
+        }
+        preview.image().unwrap();
+        assert_eq!(mixer.lock().unwrap().voices(), crate::audio::EFFECT_VOICES);
+    }
+}
+
+/// Section 4 item 6: a layer's `.ogg` that cannot decode plays nothing and
+/// is reported once; the base `.acm` below it is not used.
+#[test]
+fn a_layers_broken_ogg_effect_never_falls_back_to_the_base_acm() {
+    let corpus = synthetic_corpus();
+    write(
+        corpus.path(),
+        &[("sound/sfx/IB1P1XX1.ACM", sound_fixture::acm('A'))],
+    );
+    let layer = tempfile::tempdir().unwrap();
+    write(
+        layer.path(),
+        &[("sound/sfx/ib1p1xx1.ogg", b"OggS".to_vec())],
+    );
+    let (mut preview, mixer) = session(mount(corpus.path(), layer.path(), false));
+    for _ in 0..2 {
+        preview.host.world.effects.push_back(effect(b"IB1P1XX1"));
+        preview.image().unwrap();
+        assert!(!mixer.lock().unwrap().playing(Channel::Effect));
+    }
+    assert!(preview.sounds.failed("sound/sfx/IB1P1XX1.ACM"));
+}
+
+/// Sections 3.4-3.5: a looping library sound served by a layer's Ogg
+/// streams on its slot at the library level until the slot stops; a
+/// library name ending `.ogg` is read as named, from the layer.
+#[test]
+fn looping_library_ogg_streams_until_its_slot_stops() {
+    let corpus = synthetic_corpus();
+    let layer = tempfile::tempdir().unwrap();
+    write(layer.path(), &[("sound/sfx/loop.ogg", ogg::loop_stream())]);
+    let (mut preview, mixer) = session(mount(corpus.path(), layer.path(), false));
+    let library = |filename: &[u8], mode| WorldEffect::LibrarySound {
+        slot: 2,
+        filename: filename.to_vec(),
+        mode,
+    };
+    preview
+        .host
+        .world
+        .effects
+        .push_back(library(b"sound\\sfx\\loop.acm", 1));
+    preview.image().unwrap();
+    assert!(mixer.lock().unwrap().playing(Channel::Library(2)));
+    assert_eq!(
+        mixer.lock().unwrap().level(Channel::Library(2)),
+        Some(sfx::LIBRARY_LEVEL)
+    );
+    // The world never registered the slot, so the next tick frees it.
+    preview.tick(10).unwrap();
+    assert!(!mixer.lock().unwrap().playing(Channel::Library(2)));
+    // Played once, the `.ogg` name decodes whole and ends with its frames.
+    preview
+        .host
+        .world
+        .effects
+        .push_back(library(b"SOUND\\SFX\\LOOP.OGG", 0));
+    preview.image().unwrap();
+    let samples = vorbis::decode_to_mixer(&ogg::loop_stream(), 1).unwrap();
+    assert_eq!(
+        heard(&mixer, samples.len() + 4),
+        reference(
+            &preview,
+            samples.clone(),
+            sfx::LIBRARY_LEVEL,
+            Channel::Library(2),
+            samples.len() + 4,
+        )
+    );
+}
+
+/// Section 5 item 5: with layers but no `.ogg`, and with no layers, the
+/// session plays exactly what it did: the same effect through the alias
+/// chain, the same samples at the same level.
+#[test]
+fn sessions_without_a_layer_ogg_play_what_they_did() {
+    let corpus = synthetic_corpus();
+    write(
+        corpus.path(),
+        &[
+            ("sound/sfx/MAMTNTAN.ACM", sound_fixture::acm('B')),
+            ("sound/sfx/IB1P1XX1.ACM", sound_fixture::acm('A')),
+        ],
+    );
+    let layer = tempfile::tempdir().unwrap();
+    write(
+        layer.path(),
+        &[
+            ("sound/sfx/other.acm", sound_fixture::acm('C')),
+            ("text/english/readme.txt", b"unrelated".to_vec()),
+        ],
+    );
+    let plain: Arc<dyn Vfs> = Arc::new(LocalDirProvider::mount(corpus.path()).unwrap());
+    let mut outputs = Vec::new();
+    for vfs in [
+        plain,
+        mount(corpus.path(), layer.path(), false),
+        mount(corpus.path(), layer.path(), true),
+    ] {
+        let (mut preview, mixer) = session(vfs);
+        let mut heard_all = Vec::new();
+        for name in [&b"MALIEUAN"[..], b"IB1P1XX1", b"MISSING1"] {
+            preview.host.world.effects.push_back(effect(name));
+            preview.image().unwrap();
+            heard_all.extend(heard(&mixer, 16));
+        }
+        outputs.push(heard_all);
+    }
+    assert!(outputs[0].iter().any(|sample| *sample != 0.0));
+    assert_eq!(outputs[0], outputs[1]);
+    assert_eq!(outputs[0], outputs[2]);
+}
+
+/// The head registered by the layer.
+const HEAD: i32 = 1;
+const HEAD_STEM: &str = "modhd";
+/// The reply's phonemes and their speech frames (SPEC-006 §3.11 table).
+const PHONEMES: [u8; 4] = [0, 9, 17, 23];
+
+/// How the layer adds its head to the heads list.
+#[derive(Clone, Copy, Debug)]
+enum HeadRow {
+    /// A SPEC-024a `[[art]]` row of category `heads` at row 1.
+    Registered,
+    /// Its own `art/heads/heads.lst`, the base row plus row 1.
+    ListFile,
+}
+
+/// The speech codec the layer ships.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Speech {
+    Acm,
+    Ogg,
+}
+
+/// `talk_p_proc`: `start_gdialog` with message list 1 (the base
+/// `scripts.lst` row 0), the script's own object, mood 0, head `HEAD`,
+/// background 0; the reply message 100 (its sound field `hello`) and the
+/// option 101, which ends the conversation.
+fn talk_program() -> Vec<u8> {
+    use state_fixture::{instruction, program, push, returning};
+    let talk = [
+        push(1),
+        instruction(0x80bc),
+        push(0),
+        push(HEAD),
+        push(0),
+        instruction(0x80de),
+        instruction(0x811c),
+        push(1),
+        push(100),
+        instruction(0x811e),
+        push(1),
+        push(101),
+        push(0),
+        push(50),
+        instruction(0x811f),
+        instruction(0x811d),
+        instruction(0x80df),
+    ]
+    .concat();
+    program(
+        &[],
+        &[
+            (b"start", returning(Vec::new())),
+            (b"talk_p_proc", returning(talk)),
+        ],
+    )
+}
+
+/// A version 2 `.lip` (SPEC-010 §2.6) for audio stem `hello` of `samples`
+/// samples: `PHONEMES` from byte markers `markers`, the last past the end.
+fn lip(samples: usize, markers: [i32; 5]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let words = [2, 0x5800, 0, 0, 2 * samples as i32 + 1, 4, 0, 5];
+    for word in words {
+        bytes.extend_from_slice(&word.to_be_bytes());
+    }
+    bytes.extend_from_slice(b"hello\0\0\0VOC\0");
+    bytes.extend_from_slice(&PHONEMES);
+    for position in markers {
+        bytes.extend_from_slice(&1_i32.to_be_bytes());
+        bytes.extend_from_slice(&position.to_be_bytes());
+    }
+    bytes
+}
+
+/// The talking-head layer: the talk script, its dialogue file, the head's
+/// art in every selector, its row, the `.lip` and the speech. Returns the
+/// speech's converted sample count.
+fn write_layer(root: &Path, row: HeadRow, speech: Speech) -> usize {
+    let (audio, samples) = match speech {
+        Speech::Acm => {
+            let bytes = sound_fixture::acm('B');
+            let samples = acm::decode(&bytes).unwrap().samples.len();
+            (("sound/speech/modhd/hello.acm", bytes), samples)
+        }
+        Speech::Ogg => {
+            let bytes = ogg::speech_tone();
+            let samples = vorbis::decode_to_mixer(&bytes, 1).unwrap().len();
+            (("sound/speech/modhd/hello.ogg", bytes), samples)
+        }
+    };
+    let quarter = (samples / 4) as i32;
+    let markers = [
+        0,
+        2 * quarter,
+        4 * quarter,
+        6 * quarter,
+        2 * samples as i32 + 1000,
+    ];
+    let mut files = vec![
+        ("scripts/synthetic.int".to_owned(), talk_program()),
+        (
+            "text/english/dialog/synthetic.msg".to_owned(),
+            b"{100}{hello}{Line one.}\n{101}{}{Line two.}\n".to_vec(),
+        ),
+        (
+            "sound/speech/modhd/hello.lip".to_owned(),
+            lip(samples, markers),
+        ),
+        (audio.0.to_owned(), audio.1),
+    ];
+    let manifest = match row {
+        HeadRow::Registered => format!(
+            "name = \"Voices\"\n\n[[art]]\ncategory = \"heads\"\nfile = \"{HEAD_STEM}\"\nindex = {HEAD}\n"
+        ),
+        HeadRow::ListFile => {
+            files.push((
+                "art/heads/heads.lst".to_owned(),
+                format!("synth,3,2,1\n{HEAD_STEM},1,1,1\n").into_bytes(),
+            ));
+            "name = \"Voices\"\n".to_owned()
+        }
+    };
+    files.push(("vault-mod.toml".to_owned(), manifest.into_bytes()));
+    for suffix in ["gf1", "nf1", "bf1", "gv", "gn", "ng", "nb", "bn", "bv"] {
+        files.push((
+            format!("art/heads/{HEAD_STEM}{suffix}.frm"),
+            state_fixture::animated_frame(96, 160, &[200, 201]),
+        ));
+    }
+    for suffix in ["gp", "np", "bp"] {
+        files.push((
+            format!("art/heads/{HEAD_STEM}{suffix}.frm"),
+            state_fixture::animated_frame(96, 160, &[210, 211, 212, 213, 214, 215, 216, 217, 218]),
+        ));
+    }
+    let files: Vec<(&str, Vec<u8>)> = files
+        .iter()
+        .map(|(path, bytes)| (path.as_str(), bytes.clone()))
+        .collect();
+    write(root, &files);
+    samples
+}
+
+/// No diagnostic about the head's art, the speech or its lip file.
+fn assert_quiet(preview: &MapPreview, at: &str) {
+    let status = String::from_utf8_lossy(&preview.status).to_ascii_lowercase();
+    for word in ["head", "speech", "lip", "art", "sound", "unavailable"] {
+        assert!(!status.contains(word), "{at}: {status}");
+    }
+    for path in [
+        "sound/speech/modhd/hello.ACM",
+        "sound/speech/modhd/HELLO.ACM",
+    ] {
+        assert!(!preview.sounds.failed(path), "{at}: {path} failed");
+    }
+}
+
+/// The speech frame the head shows: (selector, frame).
+fn shown(preview: &MapPreview) -> Option<(u8, usize)> {
+    let head = preview.host.world.dialogue.head.as_ref()?;
+    head.shown.map(|shown| (shown.animation, shown.frame))
+}
+
+/// Owner brief §3.6 and §5.3 end to end: talk to the critter, whose script
+/// opens the talking head the layer adds and speaks the reply; the mouth
+/// follows the `.lip` phonemes at the speech clock's positions, the speech
+/// ends at its exact converted sample count, and the conversation closes.
+fn talking_head(row: HeadRow, speech: Speech, memory: bool) {
+    let corpus = synthetic_corpus();
+    let layer = tempfile::tempdir().unwrap();
+    let samples = write_layer(layer.path(), row, speech);
+    let at = format!("{row:?} {speech:?} memory {memory}");
+    let (mut preview, mixer) = session(mount(corpus.path(), layer.path(), memory));
+    preview.hud.mode = Mode::Arrow;
+    assert!(preview.tap([336, 170]), "{at}");
+    preview.image().unwrap();
+    let dialogue = &preview.host.world.dialogue;
+    assert!(dialogue.open, "{at}: the conversation opens");
+    let head = dialogue.head.as_ref().expect("a talking head");
+    assert_eq!(head.definition.stem, HEAD_STEM, "{at}");
+    assert_eq!(head.missing_art, None, "{at}");
+    let speech_art = head.mood.speech();
+    assert_eq!(dialogue.speech.as_deref(), Some(&b"hello"[..]), "{at}");
+    assert!(preview.speaking, "{at}: the speech plays");
+    assert_eq!(
+        mixer.lock().unwrap().level(Channel::Speech),
+        Some(sfx::speech_level(preview.volumes.speech)),
+        "{at}: trunc(0.69 x V)"
+    );
+    assert_quiet(&preview, &at);
+    // Mix the speech to frame `to` and run a head tick.
+    let mut played = 0;
+    let mut now = 1000;
+    let mut advance = |preview: &mut MapPreview, to: usize| {
+        heard(&mixer, to - played);
+        played = to;
+        now += 50;
+        preview.tick(now).unwrap();
+    };
+    let quarter = samples / 4;
+    // SPEC-010 §3.12: phoneme j shows while pos(j) < p <= pos(j + 1), with
+    // p the speech position in bytes, two per converted sample.
+    for (step, to) in [1, quarter + 1, 2 * quarter + 1, 3 * quarter + 1]
+        .into_iter()
+        .enumerate()
+    {
+        advance(&mut preview, to);
+        let frame = usize::from(vault_core::dialogue::PHONEMES[usize::from(PHONEMES[step])]);
+        assert_eq!(
+            shown(&preview),
+            Some((speech_art, frame)),
+            "{at}: phoneme {step}"
+        );
+        assert_eq!(preview.audio.speech_position(), Some(2 * to as u64), "{at}");
+    }
+    // The speech lasts exactly its converted sample count.
+    advance(&mut preview, samples - 1);
+    assert!(preview.host.world.dialogue.speech.is_some(), "{at}");
+    assert_eq!(
+        preview.audio.speech_position(),
+        Some(2 * (samples as u64 - 1)),
+        "{at}"
+    );
+    advance(&mut preview, samples);
+    assert_eq!(preview.audio.speech_position(), None, "{at}");
+    assert!(
+        preview.host.world.dialogue.speech.is_none(),
+        "{at}: it ended"
+    );
+    assert_eq!(
+        shown(&preview),
+        Some((speech_art, 0)),
+        "{at}: speech frame 0"
+    );
+    assert!(!preview.speaking, "{at}");
+    assert_quiet(&preview, &at);
+    // The first idle tick reports what the session-start fidget choice
+    // found. A registered row has no fidgets (SPEC-024a §2.4 rows carry no
+    // counts; the SPEC-006 §3.11 safe rule): its one diagnostic, and the
+    // head keeps speech frame 0. The listed head has its fidget art.
+    advance(&mut preview, samples);
+    let head = preview.host.world.dialogue.head.as_ref().unwrap();
+    assert_eq!(head.missing_art, None, "{at}: no art is missing");
+    match row {
+        HeadRow::Registered => {
+            assert_eq!(
+                String::from_utf8_lossy(&preview.status),
+                format!("head {HEAD} has no fidget art to select"),
+                "{at}"
+            );
+            assert_eq!(shown(&preview), Some((speech_art, 0)), "{at}");
+            preview.status.clear();
+        }
+        HeadRow::ListFile => assert_quiet(&preview, &at),
+    }
+    // The option ends the conversation.
+    preview.host.choose_dialogue(Some(0)).unwrap();
+    preview.image().unwrap();
+    assert!(!preview.host.world.dialogue.open, "{at}: it closes");
+    assert!(!mixer.lock().unwrap().playing(Channel::Speech), "{at}");
+    assert_quiet(&preview, &at);
+}
+
+#[test]
+fn an_ogg_talking_head_lip_syncs_from_a_layer_heads_list() {
+    for memory in [false, true] {
+        talking_head(HeadRow::ListFile, Speech::Ogg, memory);
+    }
+}
+
+#[test]
+fn an_acm_talking_head_from_a_layer_heads_list_behaves_as_before() {
+    for memory in [false, true] {
+        talking_head(HeadRow::ListFile, Speech::Acm, memory);
+    }
+}
+
+#[test]
+fn an_ogg_talking_head_lip_syncs_with_registered_head_art() {
+    for memory in [false, true] {
+        talking_head(HeadRow::Registered, Speech::Ogg, memory);
+    }
+}
+
+#[test]
+fn an_acm_talking_head_with_registered_head_art_behaves_as_before() {
+    for memory in [false, true] {
+        talking_head(HeadRow::Registered, Speech::Acm, memory);
+    }
+}
+
+/// The plain base game: the synthetic corpus's own head and ACM speech,
+/// with no layer, still lip-syncs as `tests.rs` expects.
+#[test]
+fn the_base_games_talking_head_is_untouched() {
+    let corpus = synthetic_corpus();
+    let preview = interactive(corpus.path());
+    assert_eq!(preview.host.assets.vfs.mod_layers(), 0);
+    assert!(!sfx::layer_ogg(
+        &*preview.host.assets.vfs,
+        "sound/speech/synth/hello.acm"
+    ));
+}

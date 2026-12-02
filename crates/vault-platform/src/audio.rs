@@ -13,12 +13,27 @@
 //! the attenuation of `floor(master x L / 32767)`, so a master change
 //! re-applies at once to everything loaded; a movie plays at its own level,
 //! unscaled by master.
+//!
+//! Mod layers may ship Ogg Vorbis files (owner brief
+//! `docs/ogg-audio-streaming.md`): every request looks its `.acm` path up
+//! by `sfx::read_audio`. Effects, speech and narration from Ogg decode whole
+//! to mono and play as any decoded voice; music and looping library sounds
+//! stream from a worker through a 2-second ring (`stream`), on the same
+//! channels, levels and formulas.
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     sync::{Arc, Mutex, MutexGuard},
 };
 use vault_core::worldmap::MusicSwitch;
-use vault_formats::{MAX_ASSET_BYTES, Vfs, acm, acm::MIXER_RATE, sfx};
+use vault_formats::{
+    MAX_ASSET_BYTES, Vfs, acm,
+    acm::MIXER_RATE,
+    sfx::{self, AudioCodec},
+    vorbis::OggError,
+};
+
+pub(crate) mod stream;
+use stream::{PumpEnd, Ring};
 
 /// SPEC-010 §3.9 active effect limit.
 pub const EFFECT_VOICES: usize = 4;
@@ -83,13 +98,42 @@ impl Default for Volumes {
     }
 }
 
+/// Where a voice's frames come from.
+enum Source {
+    /// Decoded whole: interleaved frames of the voice's `channels`.
+    Pcm(Arc<[i16]>),
+    /// Fed by a decode worker through a ring (owner brief §3.4).
+    Ring(RingFeed),
+}
+
+/// The consumer side of a streamed voice: frames taken from the ring and
+/// not yet played.
+// Without a device (feature `audio` off) only tests drain the mixer.
+#[cfg_attr(not(feature = "audio"), allow(dead_code))]
+struct RingFeed {
+    ring: Arc<Ring>,
+    queued: VecDeque<i16>,
+    /// Frames have arrived; a later shortage is an underrun.
+    started: bool,
+    /// The worker finished and every frame has played.
+    ended: bool,
+    /// Frames played and dropped from `queued`.
+    played: u64,
+}
+impl Drop for RingFeed {
+    /// A stopped or replaced voice stops its worker at the next packet.
+    fn drop(&mut self) {
+        self.ring.stop();
+    }
+}
+
 // Without a device (feature `audio` off) only tests drain the mixer.
 #[cfg_attr(not(feature = "audio"), allow(dead_code))]
 struct Voice {
-    /// Interleaved frames of `channels` samples.
-    samples: Arc<[i16]>,
+    source: Source,
     channels: usize,
-    /// Source frame position in 32.32 fixed point.
+    /// Source frame position in 32.32 fixed point (for a ring voice, from
+    /// the first frame of `queued`).
     position: u64,
     /// SPEC-010 §3.13 level L, scaled by master volume as it plays.
     level: i32,
@@ -100,8 +144,27 @@ struct Voice {
     narration: bool,
 }
 impl Voice {
+    /// Frames held: the whole sound, or a ring voice's queued frames.
     fn frames(&self) -> u64 {
-        (self.samples.len() / self.channels) as u64
+        let samples = match &self.source {
+            Source::Pcm(samples) => samples.len(),
+            Source::Ring(feed) => feed.queued.len(),
+        };
+        (samples / self.channels) as u64
+    }
+    /// The frame reached: frames played at the mixer rate.
+    fn reached(&self) -> u64 {
+        let played = match &self.source {
+            Source::Pcm(_) => 0,
+            Source::Ring(feed) => feed.played,
+        };
+        played + (self.position >> 32).min(self.frames())
+    }
+    fn finished(&self) -> bool {
+        match &self.source {
+            Source::Pcm(_) => !self.looping && self.position >> 32 >= self.frames(),
+            Source::Ring(feed) => feed.ended,
+        }
     }
 }
 
@@ -203,6 +266,36 @@ impl Mixer {
         channel: Channel,
         looping: bool,
     ) -> bool {
+        if samples.len() < channels {
+            if channel != Channel::Effect {
+                self.stop(channel);
+            }
+            return false;
+        }
+        self.start_voice(Source::Pcm(samples), channels, level, channel, looping)
+    }
+    /// Start a voice that plays what a worker pushes into `ring`, frames of
+    /// the ring's width at the mixer rate (owner brief §3.4). It replaces
+    /// the channel's voice like any other; stopping it stops the worker.
+    pub fn play_ring(&mut self, ring: Arc<Ring>, level: i32, channel: Channel) -> bool {
+        let channels = ring.channels();
+        let feed = RingFeed {
+            ring,
+            queued: VecDeque::with_capacity(4096),
+            started: false,
+            ended: false,
+            played: 0,
+        };
+        self.start_voice(Source::Ring(feed), channels, level, channel, false)
+    }
+    fn start_voice(
+        &mut self,
+        source: Source,
+        channels: usize,
+        level: i32,
+        channel: Channel,
+        looping: bool,
+    ) -> bool {
         match channel {
             Channel::Effect => {
                 let effects = self
@@ -216,11 +309,11 @@ impl Mixer {
             }
             _ => self.stop(channel),
         }
-        if !(1..=2).contains(&channels) || samples.len() < channels {
+        if !(1..=2).contains(&channels) {
             return false;
         }
         self.voices.push(Voice {
-            samples,
+            source,
             channels,
             position: 0,
             level,
@@ -254,7 +347,7 @@ impl Mixer {
         self.voices
             .iter()
             .find(|voice| voice.channel == channel)
-            .map(|voice| (voice.position >> 32).min(voice.frames()))
+            .map(Voice::reached)
     }
     /// Change the level of the voice playing on `channel`.
     pub fn set_level(&mut self, channel: Channel, level: i32) {
@@ -378,6 +471,58 @@ impl Mixer {
             .find(|voice| voice.channel == channel)
             .map(|voice| voice.level)
     }
+    /// Mix a ring voice into `out`, as a decoded voice of the same frames
+    /// would play: frames are taken from the ring as they are needed, never
+    /// waiting for it. An underrun (owner brief §3.4 item 3) plays silence
+    /// with the voice's clock held, so the late frames play when they come;
+    /// the voice ends once the worker has finished and every frame played.
+    #[cfg_attr(not(feature = "audio"), allow(dead_code))]
+    fn fill_ring(
+        feed: &mut RingFeed,
+        width: usize,
+        position: &mut u64,
+        out: &mut [f32],
+        channels: usize,
+        step: u64,
+        gain: f32,
+    ) {
+        for frame in out.chunks_mut(channels) {
+            let index = (*position >> 32) as usize;
+            // Read before topping up: once finished, the top-up sees every
+            // frame there will be.
+            let finished = feed.ring.finished();
+            let wanted = (index + 2) * width;
+            if feed.queued.len() < wanted {
+                let missing = wanted - feed.queued.len();
+                feed.ring.pop_into(&mut feed.queued, missing);
+            }
+            let frames = feed.queued.len() / width;
+            if index >= frames {
+                if finished {
+                    feed.ended = true;
+                    break;
+                }
+                if feed.started {
+                    feed.ring.note_underrun();
+                }
+                continue;
+            }
+            feed.started = true;
+            // The last frame holds, as a decoded voice's last frame does.
+            let next = if index + 1 < frames { index + 1 } else { index };
+            let queued = &feed.queued;
+            let value = interpolate(|at| queued[at], width, index as u64, next as u64, *position);
+            mix(frame, value.map(|value| value * gain));
+            *position += step;
+        }
+        let consumed = ((*position >> 32) as usize).min(feed.queued.len() / width);
+        feed.queued.drain(..consumed * width);
+        *position -= (consumed as u64) << 32;
+        feed.played += consumed as u64;
+        if feed.ring.finished() && feed.ring.queued() == 0 && feed.queued.is_empty() {
+            feed.ended = true;
+        }
+    }
     #[cfg_attr(not(feature = "audio"), allow(dead_code))]
     /// Mix into interleaved `channels`-wide frames at `rate` Hz: every voice
     /// and stream is resampled linearly to `rate`, scaled by the gain of
@@ -395,8 +540,23 @@ impl Mixer {
             if voice.paused {
                 continue;
             }
-            let frames = voice.frames();
             let gain = gain_of(voice.channel, voice.level);
+            let samples = match &mut voice.source {
+                Source::Pcm(samples) => samples.clone(),
+                Source::Ring(feed) => {
+                    Self::fill_ring(
+                        feed,
+                        voice.channels,
+                        &mut voice.position,
+                        out,
+                        channels,
+                        step,
+                        gain,
+                    );
+                    continue;
+                }
+            };
+            let frames = voice.frames();
             for frame in out.chunks_mut(channels) {
                 let mut index = voice.position >> 32;
                 if index >= frames {
@@ -415,7 +575,6 @@ impl Mixer {
                 } else {
                     index
                 };
-                let samples = &voice.samples;
                 let value = interpolate(
                     |at| samples[at],
                     voice.channels,
@@ -427,8 +586,7 @@ impl Mixer {
                 voice.position += step;
             }
         }
-        self.voices
-            .retain(|voice| voice.looping || voice.position >> 32 < voice.frames());
+        self.voices.retain(|voice| !voice.finished());
         for stream in &mut self.streams {
             if stream.paused {
                 continue;
@@ -483,6 +641,42 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Start a voice on `channel` fed through a fresh 2-second ring of
+/// `channels`-wide frames, and the worker thread that runs `feed` into it;
+/// the voice starts paused when `paused`. `None` (and the channel silent)
+/// when no thread can start.
+fn start_stream(
+    mixer: &Mutex<Mixer>,
+    level: i32,
+    channel: Channel,
+    channels: usize,
+    paused: bool,
+    feed: impl FnOnce(&Ring) -> PumpEnd + Send + 'static,
+) -> Option<(Arc<Ring>, std::thread::JoinHandle<PumpEnd>)> {
+    let ring = Arc::new(Ring::new(channels));
+    {
+        let mut mixer = lock(mixer);
+        if !mixer.play_ring(ring.clone(), level, channel) {
+            return None;
+        }
+        if paused {
+            mixer.set_paused(channel, true);
+        }
+    }
+    let worker_ring = ring.clone();
+    match std::thread::Builder::new()
+        .name("audio-stream".into())
+        .spawn(move || feed(&worker_ring))
+    {
+        Ok(worker) => Some((ring, worker)),
+        Err(error) => {
+            tracing::warn!(%error, "audio stream thread unavailable");
+            lock(mixer).stop(channel);
+            None
+        }
+    }
+}
+
 /// A background-music request (SPEC-008 §3.10 city music, SPEC-014 §3.4
 /// menu music): the track file and whether it loops.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -528,6 +722,9 @@ struct MusicState {
     /// Tracks that could not be read or decoded (reported once).
     failed: BTreeSet<String>,
     worker: Option<std::thread::JoinHandle<()>>,
+    /// The worker streaming an Ogg track (owner brief §3.4); it stops at
+    /// its next packet once its voice stops.
+    stream: Option<std::thread::JoinHandle<PumpEnd>>,
 }
 impl Default for MusicState {
     fn default() -> Self {
@@ -544,6 +741,38 @@ impl Default for MusicState {
             decoded_samples: 0,
             failed: BTreeSet::new(),
             worker: None,
+            stream: None,
+        }
+    }
+}
+
+/// A music track read for a request: an ACM decoded whole, or a layer's
+/// Ogg checked and ready to stream.
+enum Track {
+    Pcm(acm::Decoded),
+    Ogg {
+        bytes: Vec<u8>,
+        probe: stream::Probe,
+    },
+}
+impl Track {
+    /// Owner brief §3.1: the request's file by the layer rule; an ACM
+    /// decodes as today, an Ogg's headers are checked and the stream is
+    /// left for the stream worker.
+    fn read(vfs: &dyn Vfs, path: &str) -> Result<Self, String> {
+        let file =
+            sfx::read_audio(vfs, path, MAX_ASSET_BYTES).map_err(|error| error.to_string())?;
+        match file.codec {
+            AudioCodec::Acm => acm::decode(&file.bytes)
+                .map(Track::Pcm)
+                .map_err(|error| error.to_string()),
+            AudioCodec::Ogg => {
+                let probe = stream::probe_ogg(&file.bytes).map_err(|error| error.to_string())?;
+                Ok(Track::Ogg {
+                    bytes: file.bytes,
+                    probe,
+                })
+            }
         }
     }
 }
@@ -568,6 +797,39 @@ impl MusicState {
         if self.paused {
             mixer.set_paused(Channel::Music, true);
         }
+    }
+    /// Owner brief §3.4: replace the music voice with a stream of a layer's
+    /// Ogg track, stereo at the mixer rate (a mono track duplicated), from
+    /// its beginning, paused if a movie holds the music paused. A looping
+    /// request loops by the track's loop comments (§3.5). The decoded-music
+    /// cache is not used.
+    fn start_ogg(
+        &mut self,
+        mixer: &Mutex<Mixer>,
+        path: &str,
+        bytes: Vec<u8>,
+        (info, points): stream::Probe,
+        looping: bool,
+    ) {
+        if info.total_frames == Some(0) {
+            // §6: a 0-frame stream plays nothing and is finished at once.
+            lock(mixer).stop(Channel::Music);
+            return;
+        }
+        let (plan, diagnostic) = stream::plan_for(looping, points);
+        if let Some(diagnostic) = diagnostic {
+            tracing::warn!(%path, %diagnostic, "music loop");
+        }
+        let label = path.to_owned();
+        self.stream = start_stream(
+            mixer,
+            self.level,
+            Channel::Music,
+            2,
+            self.paused,
+            move |ring| stream::pump_ogg(&bytes, 2, ring, plan, &label),
+        )
+        .map(|(_, worker)| worker);
     }
 }
 
@@ -626,6 +888,60 @@ impl AudioHandle {
     pub fn open_stream(&self, channel: Channel, rate: u32, channels: usize) -> bool {
         self.lock()
             .is_some_and(|mut mixer| mixer.open_stream(channel, rate, channels))
+    }
+    /// Owner brief §3.4: stream a mod layer's Ogg file on `channel` at
+    /// SPEC-010 §3.13 `level` (a looping library sound: mono frames; music
+    /// goes through `request_music`). The header is checked first, so a
+    /// file that cannot play is refused here and reported once by the
+    /// caller; a 0-frame stream plays nothing. Without a mixer nothing
+    /// plays, as for every other sound.
+    pub fn play_ogg_stream(
+        &self,
+        label: &str,
+        bytes: Vec<u8>,
+        level: i32,
+        channel: Channel,
+        looping: bool,
+    ) -> Result<bool, OggError> {
+        let (info, points) = stream::probe_ogg(&bytes)?;
+        let (plan, diagnostic) = stream::plan_for(looping, points);
+        if let Some(diagnostic) = diagnostic {
+            tracing::warn!(track = label, %diagnostic, "audio stream loop");
+        }
+        let Some(mixer) = self.mixer.as_deref() else {
+            return Ok(false);
+        };
+        if info.total_frames == Some(0) {
+            lock(mixer).stop(channel);
+            return Ok(false);
+        }
+        let channels = if channel == Channel::Music { 2 } else { 1 };
+        let label = label.to_owned();
+        Ok(
+            start_stream(mixer, level, channel, channels, false, move |ring| {
+                stream::pump_ogg(&bytes, channels, ring, plan, &label)
+            })
+            .is_some(),
+        )
+    }
+    /// Start a streamed voice whose worker runs `feed` (tests feed
+    /// synthetic sources).
+    #[cfg(test)]
+    pub(crate) fn play_stream_with(
+        &self,
+        level: i32,
+        channel: Channel,
+        channels: usize,
+        feed: impl FnOnce(&Ring) -> PumpEnd + Send + 'static,
+    ) -> Option<(Arc<Ring>, std::thread::JoinHandle<PumpEnd>)> {
+        start_stream(
+            self.mixer.as_deref()?,
+            level,
+            channel,
+            channels,
+            false,
+            feed,
+        )
     }
     pub fn append(&self, channel: Channel, samples: &[i16]) -> bool {
         self.lock()
@@ -740,10 +1056,7 @@ impl AudioHandle {
         let worker = std::thread::Builder::new()
             .name("music-decode".into())
             .spawn(move || {
-                let decoded = vfs
-                    .read_bounded(&path, MAX_ASSET_BYTES)
-                    .map_err(|error| error.to_string())
-                    .and_then(|bytes| acm::decode(&bytes).map_err(|error| error.to_string()));
+                let decoded = Track::read(&*vfs, &path);
                 let mut music = lock(&shared);
                 if music.pending.as_ref().is_none_or(|p| p.token != token) {
                     return;
@@ -752,7 +1065,10 @@ impl AudioHandle {
                     return;
                 };
                 match decoded {
-                    Ok(decoded) => {
+                    Ok(Track::Ogg { bytes, probe }) => {
+                        music.start_ogg(&mixer, &path, bytes, probe, pending.request.looping);
+                    }
+                    Ok(Track::Pcm(decoded)) => {
                         // SPEC-010 §3.7: the blocks before a failing one
                         // still play; the failure is reported.
                         if let Some(failure) = &decoded.failure {
@@ -810,6 +1126,11 @@ impl AudioHandle {
         if let Some(worker) = worker {
             worker.join().expect("the music decoder does not panic");
         }
+    }
+    /// The Ogg music stream's worker, once it has started (tests).
+    #[cfg(test)]
+    pub(crate) fn take_music_stream(&self) -> Option<std::thread::JoinHandle<PumpEnd>> {
+        lock(&self.music).stream.take()
     }
 }
 
@@ -931,6 +1252,9 @@ fn render(mixer: &Mutex<Mixer>, out: &mut [f32], channels: usize, rate: u32) {
 
 #[cfg(test)]
 pub(crate) use vault_fixtures::sound as sound_fixture;
+
+#[cfg(test)]
+mod ogg_tests;
 
 #[cfg(test)]
 mod tests {

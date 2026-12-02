@@ -317,6 +317,20 @@ impl Vfs for PrefixMount {
     fn layer_manifests(&self) -> Result<Vec<(String, Vec<u8>)>, VfsError> {
         self.primary.layer_manifests()
     }
+
+    // The mounted directory is base data, so only the primary's layers
+    // answer these.
+    fn read_first_in_layers(
+        &self,
+        candidates: &[&str],
+        max_bytes: usize,
+    ) -> Option<Result<super::LayerRead, VfsError>> {
+        self.primary.read_first_in_layers(candidates, max_bytes)
+    }
+
+    fn layers_hold(&self, path: &str) -> bool {
+        self.primary.layers_hold(path)
+    }
 }
 
 impl ModLayer {

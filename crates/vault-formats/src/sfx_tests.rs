@@ -257,3 +257,281 @@ fn spec010_volume_level_vectors() {
     assert!((attenuation_gain(-2000) - 0.1).abs() < 1e-6);
     assert_eq!(attenuation_gain(0), 1.0);
 }
+
+/// Owner brief `docs/ogg-audio-streaming.md` section 3.1 and vector E:
+/// the layered audio lookup, over in-memory trees, a memory mount's
+/// layers (SPEC-023 section 3.4) and folder layers.
+mod ogg_lookup {
+    use crate::sfx::*;
+    use crate::{
+        ByteSource, LayeredVfs, MAX_ASSET_BYTES, MemoryDir, MemoryMount, ModLayer, Vfs, VfsError,
+    };
+    use std::sync::Arc;
+
+    /// Each tree as (path, bytes) pairs, base first, then the layers
+    /// lowest first.
+    type Trees<'a> = [&'a [(&'a str, &'a [u8])]];
+
+    fn tree(files: &[(&str, &[u8])]) -> MemoryDir {
+        MemoryDir::new(
+            files
+                .iter()
+                .map(|(path, bytes)| (*path, ByteSource::new(bytes.to_vec()).unwrap())),
+        )
+        .unwrap()
+    }
+    fn layer_name(index: usize) -> String {
+        format!("layer{}", index + 1)
+    }
+    /// The trees as a `LayeredVfs` of memory layers.
+    fn layered(trees: &Trees) -> Arc<dyn Vfs> {
+        let layers = trees[1..]
+            .iter()
+            .enumerate()
+            .map(|(index, files)| ModLayer::from_tree(layer_name(index), tree(files)))
+            .collect();
+        Arc::new(LayeredVfs::new(Arc::new(tree(trees[0])), layers))
+    }
+    /// The trees as a SPEC-023 section 3.4 memory mount.
+    fn mounted(trees: &Trees) -> Arc<dyn Vfs> {
+        Arc::new(
+            MemoryMount {
+                loose: Some(tree(trees[0])),
+                layers: trees[1..]
+                    .iter()
+                    .enumerate()
+                    .map(|(index, files)| (layer_name(index), tree(files)))
+                    .collect(),
+                ..Default::default()
+            }
+            .mount()
+            .unwrap(),
+        )
+    }
+    /// The trees as folders: the base mounted plain and each layer as a
+    /// loose folder layer.
+    #[cfg(feature = "host-fs")]
+    fn folders(trees: &Trees) -> (tempfile::TempDir, Arc<dyn Vfs>) {
+        use crate::LocalDirProvider;
+        let dir = tempfile::tempdir().unwrap();
+        for (index, files) in trees.iter().enumerate() {
+            let root = dir.path().join(index.to_string());
+            std::fs::create_dir_all(&root).unwrap();
+            for (path, bytes) in *files {
+                let file = root.join(path);
+                std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                std::fs::write(file, bytes).unwrap();
+            }
+        }
+        let mount = |index: usize| LocalDirProvider::mount(dir.path().join(index.to_string()));
+        let layers = (1..trees.len())
+            .map(|index| {
+                ModLayer::new(
+                    layer_name(index - 1),
+                    Some(mount(index).unwrap()),
+                    None,
+                    None,
+                )
+            })
+            .collect();
+        let vfs = Arc::new(LayeredVfs::new(Arc::new(mount(0).unwrap()), layers));
+        (dir, vfs)
+    }
+    /// Every mount style of `trees`.
+    fn mounts(trees: &Trees, check: impl Fn(&str, &dyn Vfs)) {
+        check("memory layers", &*layered(trees));
+        check("memory mount", &*mounted(trees));
+        #[cfg(feature = "host-fs")]
+        {
+            let (_dir, vfs) = folders(trees);
+            check("folder layers", &*vfs);
+        }
+    }
+    fn served(vfs: &dyn Vfs, path: &str) -> (AudioCodec, Vec<u8>, Option<String>, String) {
+        let file = read_audio(vfs, path, MAX_ASSET_BYTES).unwrap();
+        (file.codec, file.bytes, file.layer, file.path)
+    }
+
+    const BASE: (&str, &[u8]) = ("sound/sfx/a.acm", b"base acm");
+
+    #[test]
+    fn vector_e_layer_ogg_over_base_acm() {
+        // Base `a.acm`, layer 1 `a.ogg`, layer 2 nothing: layer 1's Ogg.
+        let trees: &Trees = &[&[BASE], &[("sound/sfx/a.ogg", b"layer ogg")], &[]];
+        mounts(trees, |style, vfs| {
+            let (codec, bytes, layer, path) = served(vfs, &effect_path(b"a"));
+            assert_eq!(codec, AudioCodec::Ogg, "{style}");
+            assert_eq!(bytes, b"layer ogg", "{style}");
+            assert_eq!(layer.as_deref(), Some("layer1"), "{style}");
+            assert_eq!(path, "sound/sfx/a.OGG", "{style}: the request's case");
+            assert!(layer_ogg(vfs, &effect_path(b"a")), "{style}");
+            assert!(layer_ogg(vfs, "SOUND/SFX/A.acm"), "{style}: case folds");
+        });
+    }
+
+    #[test]
+    fn vector_e_no_layers_reads_the_base_acm() {
+        let trees: &Trees = &[&[BASE, ("sound/sfx/b.ogg", b"base ogg")]];
+        mounts(trees, |style, vfs| {
+            assert_eq!(
+                served(vfs, &effect_path(b"A")),
+                (
+                    AudioCodec::Acm,
+                    b"base acm".to_vec(),
+                    None,
+                    "sound/sfx/A.ACM".into()
+                ),
+                "{style}"
+            );
+            // The base data is never searched for `.ogg`, whatever the
+            // request names.
+            assert!(!layer_ogg(vfs, "sound/sfx/b.acm"), "{style}");
+            assert!(matches!(
+                read_audio(vfs, "sound/sfx/b.acm", MAX_ASSET_BYTES),
+                Err(VfsError::NotFound(_))
+            ));
+            assert!(matches!(
+                read_audio(vfs, "sound/sfx/b.ogg", MAX_ASSET_BYTES),
+                Err(VfsError::NotFound(_))
+            ));
+        });
+    }
+
+    #[test]
+    fn vector_e_a_higher_layers_acm_wins() {
+        let trees: &Trees = &[
+            &[BASE],
+            &[("sound/sfx/a.ogg", b"layer ogg")],
+            &[("sound/sfx/a.acm", b"layer 2 acm")],
+        ];
+        mounts(trees, |style, vfs| {
+            let (codec, bytes, layer, _) = served(vfs, &effect_path(b"a"));
+            assert_eq!(
+                (codec, bytes, layer.as_deref()),
+                (AudioCodec::Acm, b"layer 2 acm".to_vec(), Some("layer2")),
+                "{style}"
+            );
+        });
+    }
+
+    #[test]
+    fn one_layer_holding_both_plays_its_acm() {
+        let trees: &Trees = &[
+            &[BASE],
+            &[
+                ("sound/sfx/a.ogg", b"ogg"),
+                ("sound/sfx/a.acm", b"layer acm"),
+            ],
+        ];
+        mounts(trees, |style, vfs| {
+            let (codec, bytes, ..) = served(vfs, "sound/sfx/a.ACM");
+            assert_eq!(
+                (codec, bytes),
+                (AudioCodec::Acm, b"layer acm".to_vec()),
+                "{style}"
+            );
+        });
+    }
+
+    #[test]
+    fn library_names_ending_ogg_read_from_the_layers_only() {
+        let trees: &Trees = &[
+            &[("sound/sfx/base.ogg", b"base")],
+            &[("sound/sfx/loop.ogg", b"layer")],
+        ];
+        mounts(trees, |style, vfs| {
+            let (codec, bytes, layer, _) = served(vfs, "SOUND\\SFX\\LOOP.OGG");
+            assert_eq!(
+                (codec, bytes, layer.as_deref()),
+                (AudioCodec::Ogg, b"layer".to_vec(), Some("layer1")),
+                "{style}"
+            );
+            assert!(
+                matches!(
+                    read_audio(vfs, "sound/sfx/base.ogg", MAX_ASSET_BYTES),
+                    Err(VfsError::NotFound(_))
+                ),
+                "{style}"
+            );
+            // Any other name reads as before, as ACM.
+            assert!(read_audio(vfs, "sound/sfx/loop.wav", MAX_ASSET_BYTES).is_err());
+        });
+    }
+
+    /// Owner brief section 5 item 5: with layers but no `.ogg` in any, and
+    /// with no layers, every request reads exactly the bytes a plain read
+    /// gives, from the same place.
+    #[test]
+    fn without_a_layer_ogg_every_request_reads_what_it_did() {
+        let base: &[(&str, &[u8])] = &[
+            BASE,
+            ("sound/speech/synth/hello.acm", b"speech"),
+            ("sound/music/track.acm", b"music"),
+            ("sound/sfx/loop.raw", b"raw"),
+        ];
+        let layer: &[(&str, &[u8])] =
+            &[("sound/sfx/a.acm", b"override"), ("text/readme.txt", b"x")];
+        for trees in [&[base][..], &[base, layer][..]] {
+            mounts(trees, |style, vfs| {
+                for path in [
+                    "sound/sfx/a.acm",
+                    "SOUND/SPEECH/SYNTH/HELLO.ACM",
+                    "sound/music/track.acm",
+                    "sound/sfx/loop.raw",
+                    "sound/sfx/missing.acm",
+                ] {
+                    let plain = vfs.read_with_layer(path, MAX_ASSET_BYTES);
+                    let audio = read_audio(vfs, path, MAX_ASSET_BYTES);
+                    match (plain, audio) {
+                        (Ok((bytes, layer)), Ok(file)) => {
+                            assert_eq!(
+                                (file.codec, file.bytes, file.layer),
+                                (AudioCodec::Acm, bytes, layer)
+                            );
+                            assert_eq!(file.path, path);
+                        }
+                        (Err(VfsError::NotFound(_)), Err(VfsError::NotFound(_))) => {}
+                        other => panic!("{style} {path}: {other:?}"),
+                    }
+                }
+            });
+        }
+    }
+
+    /// Each attempted stem of the SPEC-010 section 3.9 alias chain counts as
+    /// present when its `.acm` exists or a layer holds its `.ogg`.
+    #[test]
+    fn the_alias_chain_looks_each_stem_up_by_the_layer_rule() {
+        let trees: &Trees = &[&[], &[("sound/sfx/mamtntan.ogg", b"alias ogg")]];
+        let vfs = layered(trees);
+        let exists = |stem: &[u8]| {
+            let path = effect_path(stem);
+            vfs.read_with_layer(&path, 16).is_ok() || layer_ogg(&*vfs, &path)
+        };
+        let found = lookup(b"MALIEUAN", None, exists);
+        assert_eq!(found.resolved.as_deref(), Some(&b"MAMTNTAN"[..]));
+        let file = read_audio(&*vfs, &effect_path(b"MAMTNTAN"), MAX_ASSET_BYTES).unwrap();
+        assert_eq!(
+            (file.codec, file.bytes),
+            (AudioCodec::Ogg, b"alias ogg".to_vec())
+        );
+    }
+
+    #[test]
+    fn ogg_companions_keep_the_extension_case() {
+        assert_eq!(
+            ogg_companion("sound/sfx/A.ACM").as_deref(),
+            Some("sound/sfx/A.OGG")
+        );
+        assert_eq!(
+            ogg_companion("sound/music/x.acm").as_deref(),
+            Some("sound/music/x.ogg")
+        );
+        assert_eq!(
+            ogg_companion("sound/music/x.Acm").as_deref(),
+            Some("sound/music/x.ogg")
+        );
+        assert_eq!(ogg_companion("x.ogg"), None);
+        assert_eq!(ogg_companion("acm"), None);
+    }
+}

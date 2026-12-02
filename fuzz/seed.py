@@ -149,6 +149,8 @@ def main():
         write("pal", path.name.removesuffix(".hex") + ".pal", read(path))
     for path in sorted((FIXTURES / "sound").glob("*.acm.hex")):
         write("acm", path.name.removesuffix(".hex"), read(path))
+    for path in sorted((FIXTURES / "sound" / "vorbis").glob("*.ogg.hex")):
+        write("ogg", path.name.removesuffix(".hex"), read(path))
     header = read(FIXTURES / "movie" / "fixture-a.hex")
     write("mve", "fixture-a.mve", header)
     write("mve", "fixture-b.mve", header[:26] + read(FIXTURES / "movie" / "fixture-b.hex"))

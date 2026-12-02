@@ -11,6 +11,7 @@ parsers. This crate is excluded from the main workspace (it has its own
 | `frm` | `FrmArchive::parse` |
 | `pal` | `Palette::parse` |
 | `acm` | `acm::decode` |
+| `ogg` | `vorbis::decode_to_mixer` for one and for two output channels, then `VorbisReader::seek` to the middle and `read` to the end |
 | `mve` | `mve::Movie::open`, then `next_event` until `Finished` or an error |
 | `map` | `MapFile::parse`, then `vault_core::WorldState::import_map` on every successful parse |
 | `int` | `IntProgram::parse`, then a bounded run under `BasicHost` (64 budgeted updates with scheduled-procedure polls) |
@@ -41,7 +42,10 @@ The `fallout2_save` target skips inputs over 1 MiB, and `mod_manifest` and
 model's step budget (SPEC-017 §8.2), which bounds each input's walk.
 The `acm` target skips inputs whose header would allocate more than 2^20
 samples or a 2^18-element block, since the decoder's own 64 MiB bound is too
-generous for a fuzzing loop. The import runs against a `WorldAssets` that has no
+generous for a fuzzing loop. The `ogg` target likewise skips inputs
+whose packet headers promise more than 2^20 frames: a one-byte Vorbis packet
+can stand for 4,096 frames of silence. Its seeds are the synthetic Ogg Vorbis
+streams of SPEC-010 section 6.9 (`tests/fixtures/sound/vorbis/`). The import runs against a `WorldAssets` that has no
 prototypes, programs, or messages, so missing resources must be reported, not
 assumed.
 

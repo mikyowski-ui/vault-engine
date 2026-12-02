@@ -186,6 +186,8 @@ mod player_art_tests;
 #[cfg(test)]
 mod progression_tests;
 #[cfg(test)]
+mod registered_head_tests;
+#[cfg(test)]
 mod roof_tests;
 #[cfg(test)]
 mod script_cycle_tests;

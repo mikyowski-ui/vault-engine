@@ -82,7 +82,7 @@ needed to build, test, or run the synthetic shell and preview fixtures.
 | `SPEC-007` | Critter art, hex routing and combat resolution |
 | `SPEC-008` | Archives, save slots, world travel and Pip-Boy state |
 | `SPEC-009` | Combat AI packets, threat selection and NPC turns |
-| `SPEC-010` | Sound effect names and ACM audio decoding |
+| `SPEC-010` | Sound effect names, ACM audio decoding, and Ogg Vorbis audio in mod layers |
 | `SPEC-011` | Items, drugs, barter and character progression |
 | `SPEC-012` | Movies (`.MVE`), movie fades and subtitles (`.SVE`) |
 | `SPEC-013` | Active skills, loot and barter windows, poison and radiation, elevation transitions |
@@ -2770,6 +2770,39 @@ Where SPEC-010 leaves details open, this engine makes these choices:
   "Desktop game shell").
 
 </details>
+
+### Ogg Vorbis audio in mod layers (SPEC-010 section 6)
+
+A mod layer may ship music, speech and effects as Ogg Vorbis files. The base
+game is untouched: the base data is never searched for `.ogg`.
+
+- **Which file plays.** Every request names an `.acm` path (effects with their
+  alias chain, speech, narration, city and map music, library sound names).
+  The layers are searched from the highest down; in each layer the `.acm`
+  wins, then the same stem with `.ogg`; the first layer holding either serves
+  the request. A library sound name ending `.ogg` is read from layers only.
+- **Accepted streams.** One Vorbis I stream of 1 or 2 channels at 8,000 to
+  192,000 Hz. Chained or multiplexed streams, other codecs and floor type 0
+  are refused. `vault_formats::vorbis` is the engine's own decoder, with no
+  dependency, and gives the same samples on every host.
+- **Effects, speech and narration** decode whole to mono at 22,050 Hz and play
+  as ACM ones do: same channels, the four-effect limit, the same levels.
+- **Music and looping library sounds** stream through a 2-second ring that a
+  worker fills. A late worker gives silence for the missing frames, logged
+  once per track.
+- **Loops.** A looping track with the comments `LOOPSTART=<frames>` and
+  `LOOPLENGTH=<frames>` or `LOOPEND=<frames>` (source frames, decimal, names
+  in any case) plays the whole stream once and then repeats that range.
+  Without them it loops from the start. Comments that cannot be honoured log
+  one line and loop from the start.
+- **Failures.** A file that does not decode plays nothing and is reported once;
+  a layer's bad `.ogg` never falls back to a lower layer's `.acm`.
+- **Talking heads.** An Ogg speech uses its `.LIP` file as an ACM one does,
+  with positions in the converted mono stream; without a `.LIP` the mouth
+  stays still. A head may come from a layer's own `heads.lst` or from an
+  `[[art]]` row of category `heads`; a registered row has no fidget
+  animations.
+- **Replays and hashes.** Audio is outside every hash, save and replay digest.
 
 ### Extended art identifiers and added rows (SPEC-007 section 2.1.1, SPEC-024a section 2.4)
 

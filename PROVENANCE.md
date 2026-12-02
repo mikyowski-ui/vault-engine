@@ -208,6 +208,21 @@ questions. Its tests use synthetic layers, programs and message files only.
 | --- | --- | --- | --- |
 | SPEC-024a | 6 | A script row registered by a manifest's `[[scripts]]` table finds its dialogue message file as a `scripts.lst` row does (section 2.5, vectors D1 to D13 in section 9.6) | D-46 to D-50 |
 
+Engine Wave 2B-2a, of 2026-12-02, was built the same way, from the owner's brief
+`docs/ogg-audio-streaming.md`, taking the recommended answer to each of its open
+questions. The Ogg Vorbis decoder in `vault-formats` was written by hand from the
+public format specifications the brief names (RFC 3533 and the Xiph.Org Vorbis I
+specification); no existing decoder's source was read and no dependency was added. Its
+fixtures are synthetic tones computed for this project and encoded with a stock
+encoder (`tests/fixtures/sound/vorbis/`, with the parameters and the command in
+`tests/fixtures/sound/vorbis.rs`), and one stream built bit by bit from the format.
+Two stock decoders were run on those fixtures as black boxes, for their output only.
+
+| Spec | Revision | What it records | Decisions |
+| --- | --- | --- | --- |
+| SPEC-010 | 2 | Ogg Vorbis audio in mod layers (section 6): the decoder, the mixer conversion, loop comments, and the platform's lookup, streaming, loop, lip-sync and failure rules (section 6.13) | D-1 to D-29 of section 6 |
+| SPEC-024a | 6, one paragraph added to section 2.4 | A talking head from a registered `[[art]]` row of category `heads`, and a pointer to SPEC-010 section 6.13 for layer audio | SPEC-010 D-29 |
+
 **Which text is canonical (owner instruction, 2026-12-01).** Since the Team A/B split
 ended on 2026-11-01, the specs in `specs/approved/` of this repository are the canonical
 ones. A research-vault revision no longer supersedes them by arriving: it replaces a

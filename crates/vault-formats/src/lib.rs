@@ -36,6 +36,7 @@ pub mod staged;
 pub mod sve;
 pub mod tile_remap;
 pub mod vfs;
+pub mod vorbis;
 
 pub use automap::AutomapDb;
 pub use binary::{MAX_ASSET_BYTES, ParseError};
@@ -150,6 +151,8 @@ mod save_tests;
 mod sfx_tests;
 #[cfg(test)]
 mod state_tests;
+#[cfg(test)]
+mod vorbis_tests;
 #[cfg(all(test, feature = "host-fs"))]
 mod world_tests;
 

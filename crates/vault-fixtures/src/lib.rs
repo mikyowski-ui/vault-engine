@@ -31,5 +31,7 @@ pub mod sound;
 pub mod state;
 #[path = "../../../tests/fixtures/vm/support.rs"]
 pub mod vm;
+#[path = "../../../tests/fixtures/sound/vorbis.rs"]
+pub mod vorbis;
 #[path = "../../../tests/fixtures/world/support.rs"]
 pub mod world;

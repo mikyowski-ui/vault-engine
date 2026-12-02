@@ -116,6 +116,10 @@ pub enum VfsError {
     },
 }
 
+/// What [`Vfs::read_first_in_layers`] found: the index of the candidate
+/// path, its bytes, and the name of the mod layer that holds it.
+pub type LayerRead = (usize, Vec<u8>, String);
+
 /// Read-only, object-safe asset access shared by loose and future archive providers.
 pub trait Vfs: Send + Sync {
     /// Read a file using the same strict normalization as `VfsPath::new`.
@@ -163,6 +167,30 @@ pub trait Vfs: Send + Sync {
     /// for a plain provider.
     fn layer_manifests(&self) -> Result<Vec<(String, Vec<u8>)>, VfsError> {
         Ok(Vec::new())
+    }
+
+    /// The first of `candidates` a mod layer ([`LayeredVfs`]) holds,
+    /// searching the layers from the highest down and, within one layer,
+    /// the candidates in their order: (candidate index, bytes, layer name).
+    /// `None` when no layer holds any of them, and always for a plain
+    /// provider: the base data is never consulted. As for [`Vfs::read`],
+    /// only an absent file falls through; any other failure in a layer is
+    /// reported, not masked by a lower layer (owner brief
+    /// `docs/ogg-audio-streaming.md` section 3.1).
+    fn read_first_in_layers(
+        &self,
+        candidates: &[&str],
+        max_bytes: usize,
+    ) -> Option<Result<LayerRead, VfsError>> {
+        let _ = (candidates, max_bytes);
+        None
+    }
+
+    /// Whether a mod layer holds `path` (never the base data); `false` for
+    /// a plain provider.
+    fn layers_hold(&self, path: &str) -> bool {
+        let _ = path;
+        false
     }
 }
 
@@ -498,19 +526,24 @@ pub struct LayeredVfs {
     /// Lowest first.
     layers: Vec<ModLayer>,
     files: Vec<VfsPath>,
+    /// Every file some layer holds ([`Vfs::layers_hold`]).
+    layer_files: BTreeSet<VfsPath>,
 }
 
 impl LayeredVfs {
     /// Layers lowest first, so the last one wins.
     pub fn new(base: Arc<dyn Vfs>, layers: Vec<ModLayer>) -> Self {
-        let mut files: BTreeSet<VfsPath> = base.files().cloned().collect();
+        let mut layer_files = BTreeSet::new();
         for layer in &layers {
-            files.extend(layer.provider.files().cloned());
+            layer_files.extend(layer.provider.files().cloned());
         }
+        let mut files: BTreeSet<VfsPath> = base.files().cloned().collect();
+        files.extend(layer_files.iter().cloned());
         Self {
             base,
             layers,
             files: files.into_iter().collect(),
+            layer_files,
         }
     }
 
@@ -575,6 +608,39 @@ impl Vfs for LayeredVfs {
             }
         }
         Ok(manifests)
+    }
+
+    fn read_first_in_layers(
+        &self,
+        candidates: &[&str],
+        max_bytes: usize,
+    ) -> Option<Result<LayerRead, VfsError>> {
+        if !self.layers.is_empty() {
+            let normalized = match candidates
+                .iter()
+                .map(|path| VfsPath::new(path))
+                .collect::<Result<Vec<_>, _>>()
+            {
+                Ok(normalized) => normalized,
+                Err(error) => return Some(Err(error)),
+            };
+            for layer in self.layers.iter().rev() {
+                for (index, path) in normalized.iter().enumerate() {
+                    match layer.provider.read_bounded(path.as_str(), max_bytes) {
+                        Err(VfsError::NotFound(_)) => {}
+                        Err(error) => return Some(Err(error)),
+                        Ok(bytes) => return Some(Ok((index, bytes, layer.name.clone()))),
+                    }
+                }
+            }
+        }
+        // Layers nested below these (a layered base) come next.
+        self.base.read_first_in_layers(candidates, max_bytes)
+    }
+
+    fn layers_hold(&self, path: &str) -> bool {
+        VfsPath::new(path).is_ok_and(|path| self.layer_files.contains(&path))
+            || self.base.layers_hold(path)
     }
 }
 

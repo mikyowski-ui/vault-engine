@@ -227,6 +227,98 @@ pub fn narration_path(name: &[u8]) -> String {
     )
 }
 
+/// The codec of an audio file a request reads (owner brief
+/// `docs/ogg-audio-streaming.md` section 3.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AudioCodec {
+    Acm,
+    Ogg,
+}
+
+/// The file that serves an audio request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AudioFile {
+    /// The path read: the request's own, or its same-stem `.ogg`.
+    pub path: String,
+    pub codec: AudioCodec,
+    pub bytes: Vec<u8>,
+    /// The mod layer that served it; `None` for the base data.
+    pub layer: Option<String>,
+}
+
+/// `path` without a final `.<extension>` matched without ASCII case, or
+/// `None` when it does not end so.
+fn strip_extension<'a>(path: &'a str, extension: &str) -> Option<&'a str> {
+    let split = path.len().checked_sub(extension.len())?;
+    let (stem, tail) = (path.get(..split)?, path.get(split..)?);
+    tail.eq_ignore_ascii_case(extension).then_some(stem)
+}
+
+/// The same-stem Ogg of an `.acm` path (`.ogg` in the case of the
+/// extension it replaces), or `None` when `path` does not end `.acm`.
+pub fn ogg_companion(path: &str) -> Option<String> {
+    let stem = strip_extension(path, ".acm")?;
+    let upper = path.ends_with(".ACM");
+    Some(format!("{stem}{}", if upper { ".OGG" } else { ".ogg" }))
+}
+
+/// Owner brief section 3.1, the lookup every audio request makes.
+///
+/// - A path ending `.acm`: the mod layers from the highest down; in each the
+///   `.acm` wins, then its same-stem `.ogg`; the first layer holding either
+///   serves it. With neither in any layer, the path is read exactly as
+///   before (the base data is never searched for `.ogg`).
+/// - A path ending `.ogg` is read as named, from the layers only.
+/// - Any other path is read as before, as ACM.
+///
+/// Case folds as every `VfsPath` does. A layer's read failure other than an
+/// absent file is reported, never answered from a lower layer.
+pub fn read_audio(
+    vfs: &dyn crate::Vfs,
+    path: &str,
+    max_bytes: usize,
+) -> Result<AudioFile, crate::VfsError> {
+    let serve = |path: String, codec, (bytes, layer)| AudioFile {
+        path,
+        codec,
+        bytes,
+        layer,
+    };
+    if let Some(ogg) = ogg_companion(path) {
+        match vfs.read_first_in_layers(&[path, &ogg], max_bytes) {
+            Some(Ok((0, bytes, layer))) => {
+                return Ok(serve(
+                    path.to_owned(),
+                    AudioCodec::Acm,
+                    (bytes, Some(layer)),
+                ));
+            }
+            Some(Ok((_, bytes, layer))) => {
+                return Ok(serve(ogg, AudioCodec::Ogg, (bytes, Some(layer))));
+            }
+            Some(Err(error)) => return Err(error),
+            None => {}
+        }
+    } else if strip_extension(path, ".ogg").is_some() {
+        return match vfs.read_first_in_layers(&[path], max_bytes) {
+            Some(found) => found.map(|(_, bytes, layer)| {
+                serve(path.to_owned(), AudioCodec::Ogg, (bytes, Some(layer)))
+            }),
+            None => Err(crate::VfsError::NotFound(crate::VfsPath::new(path)?)),
+        };
+    }
+    let found = vfs.read_with_layer(path, max_bytes)?;
+    Ok(serve(path.to_owned(), AudioCodec::Acm, found))
+}
+
+/// Whether some mod layer holds the same-stem `.ogg` of the `.acm` path
+/// `path`: with the file test the caller already makes for the `.acm`,
+/// this answers whether a §3.9 alias-chain stem exists under the owner
+/// brief's section 3.1.
+pub fn layer_ogg(vfs: &dyn crate::Vfs, path: &str) -> bool {
+    ogg_companion(path).is_some_and(|ogg| vfs.layers_hold(&ogg))
+}
+
 pub const FULL_VOLUME: i32 = 32767;
 pub const FAR_VOLUME: i32 = 10922;
 /// §3.11 relative volume: full on screen or within Perception, then
