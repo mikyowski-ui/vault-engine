@@ -12,13 +12,20 @@ use crate::{
     host_save::SaveInfo,
     queue::EventKind,
     skills::{self, skill},
-    test_support::{dir_assets, hp, patched, set_hp},
+    spec024_tests::{
+        Op::{I, S, W},
+        run_as,
+    },
+    test_support::{TestAssets, dir_assets, hp, patched, set_hp},
+    ui::reader::{ReaderKey, ReaderPhase, RegisteredReader},
 };
+use std::sync::Arc;
 use vault_fixtures::campaign::{self, Edition};
 use vault_formats::{
     AutomapDb, HexGrid,
     map::{ObjectDetail, ObjectState},
     pro::{BasicFlags, LockFlags},
+    reader::ReaderDefinition,
 };
 
 type Host = WorldHost<VfsWorldAssets>;
@@ -274,6 +281,7 @@ fn screen_actions_are_the_shells() {
         BotAction::TownEntrance { index: 0 },
         BotAction::CloseScreen,
         BotAction::DismissDialog,
+        BotAction::ReaderEntry { index: 0 },
     ] {
         assert_eq!(host.execute_bot(&action), Ok(BotOutcome::NeedsShell));
     }
@@ -745,6 +753,208 @@ fn a_screen_that_will_not_close_is_not_asked_every_frame() {
     }
     assert!((2..=20).contains(&asked), "{asked}");
     assert!(run.status().stuck > 60);
+}
+
+// ---- Readers (SPEC-024a): the brief's synthetic vectors ------------------
+
+/// A host with vector A's terminal (`cell_console`), vector B's document
+/// (`duty_log`) and vector C's locked terminal (`locked`) registered, their
+/// message files, and 1000 campaign globals at 0.
+fn reader_host() -> WorldHost<TestAssets> {
+    use vault_fixtures::reader as fixture;
+    let mut assets = TestAssets {
+        profile: GameProfile::Fallout2,
+        ..TestAssets::all_art()
+    };
+    assets.insert_messages("tc_term.msg", fixture::TC_TERM_MSG);
+    assets.insert_messages("tc_docs.msg", fixture::TC_DOCS_MSG);
+    for (id, text) in [
+        ("cell_console", fixture::TERMINAL_TOML.to_owned()),
+        ("duty_log", fixture::DOCUMENT_TOML.to_owned()),
+        ("locked", fixture::locked_terminal()),
+        ("password", fixture::password_terminal()),
+    ] {
+        let reader = RegisteredReader {
+            id: id.to_owned(),
+            owner: "Cell Block".to_owned(),
+            file: format!("data/readers/{id}.toml"),
+            definition: Arc::new(ReaderDefinition::parse(&text).unwrap()),
+        };
+        assets.readers.insert(id.to_owned(), reader);
+    }
+    let world = WorldState::new(CharacterSheet::default(), 1).unwrap();
+    let mut host = WorldHost::new(world, assets);
+    host.world.gvars = Some(vec![0; 1000]);
+    host
+}
+
+/// `mod_reader_open(id, 0)` from a program that waits for the result.
+fn open_reader(host: &mut WorldHost<TestAssets>, id: &'static [u8]) {
+    let words = vault_vm::WordSet::FALLOUT2.with_mods(true);
+    let run = run_as(host, &[S(id), I(0), W(0x8320)], &words, 50);
+    assert_eq!(run.result, Ok(vault_vm::RunOutcome::Waiting));
+    host.programs.insert(run.vm.id, run.vm);
+    assert!(host.open_reader().is_some(), "the reader opened");
+}
+
+fn reader_view() -> BotView {
+    BotView {
+        screen: BotScreen::Reader,
+        ..view()
+    }
+}
+
+/// Decisions on the reader, each carried out as the shell does (Esc, or the
+/// entry's number key), until it closes: the actions taken.
+fn read_through(agent: &mut AutoplayAgent, host: &mut WorldHost<TestAssets>) -> Vec<BotAction> {
+    let mut actions = Vec::new();
+    for _ in 0..64 {
+        if host.open_reader().is_none() {
+            return actions;
+        }
+        let Some(action) = agent.decide(host, &reader_view()) else {
+            continue;
+        };
+        let key = match action {
+            BotAction::CloseScreen => ReaderKey::Escape,
+            BotAction::ReaderEntry { index } => ReaderKey::Digit(index as u8 + 1),
+            ref other => panic!("not a reader action: {other:?}"),
+        };
+        host.reader_input(key).unwrap();
+        actions.push(action);
+    }
+    panic!("the reader never closed: {actions:?}");
+}
+
+/// A terminal's menu: one entry chosen, then Esc until it closes, with no
+/// decision lost to waiting; a second opening chooses again.
+#[test]
+fn a_reader_menu_gets_one_entry_then_is_left() {
+    let mut host = reader_host();
+    let mut agent = AutoplayAgent::new(7, false).unwrap();
+    for _ in 0..2 {
+        open_reader(&mut host, b"cell_console");
+        let actions = read_through(&mut agent, &mut host);
+        assert!(
+            matches!(actions[0], BotAction::ReaderEntry { index } if index < 2),
+            "{actions:?}"
+        );
+        assert!(
+            actions[1..]
+                .iter()
+                .all(|action| *action == BotAction::CloseScreen),
+            "{actions:?}"
+        );
+        assert!(actions.len() <= 3, "{actions:?}");
+        assert_eq!(agent.status().tactic, "Reader");
+        // Back on the map: the next opening is a new one.
+        assert_eq!(host.open_reader().map(|reader| reader.phase), None);
+        agent.decide(&host, &view());
+    }
+    assert_eq!(agent.status().refusals, 0);
+}
+
+/// The entry comes from the bot's own stream: the same seed chooses the
+/// same entries opening after opening, the stream reaches both entries, and
+/// the world's generator is untouched.
+#[test]
+fn a_reader_entry_is_drawn_from_the_bots_seed() {
+    let entries = |seed: i32| {
+        let mut host = reader_host();
+        let mut agent = AutoplayAgent::new(seed, false).unwrap();
+        let rng = format!("{:?}", host.world.rng);
+        let mut chosen = Vec::new();
+        for _ in 0..16 {
+            open_reader(&mut host, b"cell_console");
+            match read_through(&mut agent, &mut host)[0] {
+                BotAction::ReaderEntry { index } => chosen.push(index),
+                ref other => panic!("seed {seed}: {other:?}"),
+            }
+            agent.decide(&host, &view());
+        }
+        assert_eq!(format!("{:?}", host.world.rng), rng);
+        chosen
+    };
+    for seed in [1, 7] {
+        let chosen = entries(seed);
+        assert_eq!(chosen, entries(seed), "seed {seed}");
+        assert!(chosen.contains(&0) && chosen.contains(&1), "{chosen:?}");
+    }
+}
+
+/// A document, a terminal behind its lock or its password, and a locked-out
+/// terminal are closed directly: no entry, no typing, no skill roll, and
+/// the attempts global stays as it was.
+#[test]
+fn a_reader_document_lock_password_or_lockout_is_closed_directly() {
+    use vault_fixtures::reader::ATTEMPTS_GVAR;
+    let cases: [(&'static [u8], i32, ReaderPhase); 4] = [
+        (b"duty_log", 0, ReaderPhase::Page),
+        (b"locked", 0, ReaderPhase::Locked),
+        (b"password", 0, ReaderPhase::Password),
+        (b"locked", 3, ReaderPhase::LockedOut),
+    ];
+    for (id, attempts, phase) in cases {
+        let mut host = reader_host();
+        host.world.gvars.as_mut().unwrap()[ATTEMPTS_GVAR as usize] = attempts;
+        let mut agent = AutoplayAgent::new(7, false).unwrap();
+        open_reader(&mut host, id);
+        assert_eq!(host.open_reader().unwrap().phase, phase);
+        let rng = format!("{:?}", host.world.rng);
+        let actions = read_through(&mut agent, &mut host);
+        assert_eq!(actions, [BotAction::CloseScreen], "{phase:?}");
+        assert_eq!(
+            format!("{:?}", host.world.rng),
+            rng,
+            "{phase:?}: no skill check"
+        );
+        assert_eq!(
+            host.world.gvars.as_ref().unwrap()[ATTEMPTS_GVAR as usize],
+            attempts,
+            "{phase:?}: no attempt spent"
+        );
+    }
+}
+
+/// Only a menu choice draws from the bot's stream: an agent that first
+/// left a document chooses in a terminal exactly as an agent of the same
+/// seed that never saw the document does, opening after opening (both
+/// decide once on the map between readers).
+#[test]
+fn a_reader_draws_once_from_the_bots_stream_per_choice() {
+    let mut host = reader_host();
+    let mut reader = AutoplayAgent::new(9, false).unwrap();
+    open_reader(&mut host, b"duty_log");
+    // A document offers no entry: no draw at all.
+    read_through(&mut reader, &mut host);
+    reader.decide(&host, &view());
+    let mut plain = AutoplayAgent::new(9, false).unwrap();
+    plain.decide(&host, &view());
+    let choices = |agent: &mut AutoplayAgent, host: &mut WorldHost<TestAssets>| {
+        (0..12)
+            .map(|_| {
+                open_reader(host, b"cell_console");
+                let first = read_through(agent, host)[0].clone();
+                agent.decide(host, &view());
+                first
+            })
+            .collect::<Vec<_>>()
+    };
+    let read = choices(&mut reader, &mut host);
+    assert_eq!(read, choices(&mut plain, &mut host));
+}
+
+/// A reader that stays in front is asked to close at the screens' pace.
+#[test]
+fn a_reader_that_will_not_close_is_not_asked_every_frame() {
+    let mut host = reader_host();
+    let mut agent = AutoplayAgent::new(7, false).unwrap();
+    open_reader(&mut host, b"duty_log");
+    let mut asked = 0;
+    for _ in 0..80 {
+        asked += usize::from(agent.decide(&host, &reader_view()).is_some());
+    }
+    assert!((2..=20).contains(&asked), "{asked}");
 }
 
 #[test]

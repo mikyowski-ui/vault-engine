@@ -79,9 +79,12 @@ impl MapPreview {
         Ok(())
     }
 
-    /// What the bot sees of the session.
+    /// What the bot sees of the session. An open reader is modal over every
+    /// screen, so it is the screen in front; it takes input, which goes to
+    /// it alone.
     pub fn bot_view(&self) -> BotView {
         let screen = match &self.screen {
+            _ if self.reader_open() => BotScreen::Reader,
             Screen::Map => BotScreen::Map,
             Screen::World(_) | Screen::World2(_) => BotScreen::WorldMap,
             Screen::Town(_) | Screen::Town2(_) => BotScreen::TownMap,
@@ -92,10 +95,13 @@ impl MapPreview {
             Screen::Elevator(_) => BotScreen::Elevator,
             _ => BotScreen::Other,
         };
-        let dialog = self.dialog.is_some();
+        // Keys reach an open reader before a dialog box, so a dialog box
+        // behind a reader is not in front: `DismissDialog`'s Enter would
+        // choose in the reader (or roll its lock's skill check).
+        let dialog = self.dialog.is_some() && !self.reader_open();
         BotView {
             screen,
-            input_open: !dialog && !self.reader_open() && !self.fade_blocks() && !self.bar_blocks(),
+            input_open: !dialog && !self.fade_blocks() && !self.bar_blocks(),
             dialog,
             now_ms: self.clock,
         }
@@ -120,8 +126,33 @@ impl MapPreview {
                 self.bot_key(KeyCode::Enter);
                 BotOutcome::Done
             }
+            BotAction::ReaderEntry { index } => self.bot_reader_entry(index),
             _ => BotOutcome::Refused(format!("no screen carries out {action:?}")),
         })
+    }
+
+    /// A reader's menu entry, by its number key: the key goes the way a
+    /// player's does, to the reader in front.
+    fn bot_reader_entry(&mut self, index: usize) -> BotOutcome {
+        const NUMBERS: [KeyCode; 9] = [
+            KeyCode::Digit1,
+            KeyCode::Digit2,
+            KeyCode::Digit3,
+            KeyCode::Digit4,
+            KeyCode::Digit5,
+            KeyCode::Digit6,
+            KeyCode::Digit7,
+            KeyCode::Digit8,
+            KeyCode::Digit9,
+        ];
+        if !self.reader_open() {
+            return BotOutcome::Refused("no reader is open".to_owned());
+        }
+        let Some(key) = NUMBERS.get(index) else {
+            return BotOutcome::Refused(format!("no number key chooses reader entry {index}"));
+        };
+        self.bot_key(*key);
+        BotOutcome::Done
     }
 
     fn bot_head_for(&mut self, place: usize) -> BotOutcome {

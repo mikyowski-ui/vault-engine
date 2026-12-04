@@ -282,6 +282,8 @@ The reader is UI state: never saved, outside `state_hash`, `combat_hash`, the ch
 11. **Replay.** There is no new record kind. The `scaling` record carries `reader_text_scale` only when it is not 1, and a replay applies it; a log without it reads as 1, so every earlier log keeps its bytes. `[Must-match]`
 12. **Launch.** The shell calls `check_readers()` once the campaign's globals are loaded, and an error stops the launch. `mod_list:` refuses a reader file missing from its own layer and an id registered by two layers. `[Safe rule]`
 
+13. **Autoplay agent (added 2026-12-03, owner instruction).** While a reader is open the autoplay agent sees the reader as the screen in front, with input open, and never sees a dialog box behind it. On first seeing an opening, the object that opened the reader counts as used. If its first action falls on a terminal menu, the agent chooses one shown entry, drawn from its own seeded stream and pressed as that entry's number key; it never draws from the world's generator. After that, and on a document or a lock, password or locked-out screen, it only presses Esc until the reader closes: it never types, never takes a copy and never uses the skill, so the lock's check is never rolled. Esc goes out as the reader changes for 16 actions, then once every 8 decisions. Every action is an ordinary logged `bot` record, and a session without readers decides exactly as before. This replaces the last clause of item 8 ("the autoplay agent sees input as closed"). `[Safe rule]`
+
 ## 3. Verification Criteria
 
 1. `cargo test --workspace` passes with zero regressions, including `vault_core::ui::tests` and `vault_platform::map_preview::interface_tests`. `[Must-match]`

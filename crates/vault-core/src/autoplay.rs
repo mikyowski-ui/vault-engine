@@ -24,7 +24,7 @@ use crate::{
     queue::EventKind,
     routing::{route_hexes, step},
     skills::{self, SetTimer, skill},
-    ui::automap::MOTION_SENSOR,
+    ui::{automap::MOTION_SENSOR, reader::ReaderPhase},
     world::{WorldObject, WorldTrace},
     worldmap,
 };
@@ -90,6 +90,12 @@ const WALK_HOPS: u32 = 40;
 const HEADING_TRIES: u32 = 3;
 /// How often a screen is asked again to close, in decisions.
 const CLOSE_EVERY: u32 = 8;
+/// The entries a reader's menu can be chosen among by their number keys,
+/// 1 to 9 (a menu holds no more, SPEC-024a).
+const READER_ENTRIES: usize = 9;
+/// Actions the bot sends to one opening of a reader at the pace of its
+/// changes; past them, Esc goes out only every [`CLOSE_EVERY`] decisions.
+const READER_ACTIONS: u32 = 16;
 /// Maximum hit points, and the base of the explosion DT and DR stats.
 const MAX_HP: usize = 7;
 const THRESHOLDS: usize = 17;
@@ -164,6 +170,11 @@ pub enum BotAction {
     CloseScreen,
     /// Accept the dialog box in front.
     DismissDialog,
+    /// An open reader's menu: choose shown entry `index`, 0 being the first
+    /// (the reader numbers them from 1), as its number key does.
+    ReaderEntry {
+        index: usize,
+    },
     /// Out of combat, put a carried weapon in the active hand.
     Equip {
         item: u32,
@@ -194,6 +205,9 @@ pub enum BotScreen {
     Loot,
     Barter,
     Elevator,
+    /// A data-driven terminal or document reader (SPEC-024a), modal over
+    /// every screen. The host holds its state ([`WorldHost::open_reader`]).
+    Reader,
     Other,
 }
 
@@ -308,6 +322,17 @@ struct Turn {
     duds: u32,
 }
 
+/// The bot's memory of one opening of a reader.
+#[derive(Default)]
+struct Reading {
+    /// A menu entry was chosen.
+    chose: bool,
+    /// Actions sent to it.
+    actions: u32,
+    /// Decisions made on it.
+    decisions: u32,
+}
+
 /// What must hold for a decision to count as progress.
 #[derive(PartialEq, Eq)]
 struct Progress {
@@ -323,6 +348,9 @@ struct Progress {
     said: usize,
     carried: usize,
     objects: usize,
+    /// The open reader's screen: its phase, menu, page and selection. The
+    /// world stands still while a reader is open, so this is what moves.
+    reader: Option<(ReaderPhase, String, usize, usize)>,
 }
 
 impl Progress {
@@ -342,6 +370,14 @@ impl Progress {
             said: world.dialogue.review.len(),
             carried: player.map_or(0, |object| object.inventory.len()),
             objects: world.iter().count(),
+            reader: host.open_reader().map(|reader| {
+                (
+                    reader.phase,
+                    reader.menu.clone(),
+                    reader.page,
+                    reader.selected,
+                )
+            }),
         }
     }
 }
@@ -500,6 +536,9 @@ pub struct AutoplayAgent {
     /// The next town-map marker to take, by the town or city the party is
     /// at (`None` when that is not known).
     entrances: BTreeMap<Option<usize>, usize>,
+    /// The reader in front, once seen. `None` while no reader is in front,
+    /// so each opening starts over.
+    reading: Option<Reading>,
 }
 
 impl AutoplayAgent {
@@ -529,6 +568,7 @@ impl AutoplayAgent {
             heading: None,
             visits: BTreeMap::new(),
             entrances: BTreeMap::new(),
+            reading: None,
         })
     }
 
@@ -697,6 +737,9 @@ impl AutoplayAgent {
     /// The part of the agent this decision belongs to.
     fn choose<A: WorldAssets>(&mut self, host: &WorldHost<A>, view: &BotView) -> Option<BotAction> {
         let world = &host.world;
+        if view.screen != BotScreen::Reader {
+            self.reading = None;
+        }
         if world.is_dead(world.player) {
             self.say("Dead", "The player is dead");
             return None;
@@ -717,6 +760,7 @@ impl AutoplayAgent {
             BotScreen::Map => {}
             BotScreen::WorldMap => return self.on_world_map(host),
             BotScreen::TownMap => return self.on_town_map(host),
+            BotScreen::Reader => return self.on_reader(host),
             _ => {
                 self.say("Screens", "Closing the screen in front");
                 return self
@@ -888,6 +932,89 @@ impl AutoplayAgent {
         *next += 1;
         self.say("Traveller", format!("Taking town entrance {index}"));
         Some(BotAction::TownEntrance { index })
+    }
+
+    /// A reader (SPEC-024a's terminal or document). On first sight of an
+    /// opening, the object that opened it counts as used
+    /// ([`Self::spend_opener`]), so the bot does not open it again for ever.
+    /// A menu gets one entry chosen per opening, from the bot's own stream
+    /// as a dialogue reply is, through the number key; then Esc until the
+    /// reader closes: a page goes back to its menu, a menu to the one above
+    /// it, and the top menu, a document, a lock, a password or a lockout
+    /// screen close. Esc goes out at the pace the reader changes (the
+    /// reader's screen is part of [`Progress`]) for [`READER_ACTIONS`]
+    /// actions, then every [`CLOSE_EVERY`] decisions; nothing else is ever
+    /// sent, so the lock's skill check is never rolled.
+    fn on_reader<A: WorldAssets>(&mut self, host: &WorldHost<A>) -> Option<BotAction> {
+        let shown = host.open_reader().map(|reader| {
+            let entries = match reader.phase {
+                ReaderPhase::Menu => reader.shown_entries().min(READER_ENTRIES),
+                _ => 0,
+            };
+            (reader.object(), entries)
+        });
+        let mut reading = match (self.reading.take(), shown) {
+            (Some(reading), _) => reading,
+            (None, Some((object, _))) => {
+                self.spend_opener(host, object);
+                Reading::default()
+            }
+            (None, None) => Reading::default(),
+        };
+        reading.decisions += 1;
+        let entries = shown.map_or(0, |(_, entries)| entries);
+        let action = if entries > 0 && !reading.chose && reading.actions == 0 {
+            reading.chose = true;
+            let index = self.roll(entries);
+            self.say("Reader", format!("Choosing reader entry {index}"));
+            Some(BotAction::ReaderEntry { index })
+        } else {
+            self.say("Reader", "Leaving the reader");
+            let due = if reading.actions < READER_ACTIONS {
+                self.status.stuck.is_multiple_of(CLOSE_EVERY)
+            } else {
+                reading.decisions.is_multiple_of(CLOSE_EVERY)
+            };
+            due.then_some(BotAction::CloseScreen)
+        };
+        reading.actions += u32::from(action.is_some());
+        self.reading = Some(reading);
+        action
+    }
+
+    /// A reader just opened on `object` (0 for none). The goal in hand is
+    /// spent, as a goal given up is, when it names that object, or when the
+    /// reader names none and an action already went out for the goal; and
+    /// the object's own use, talk and climb goals count as tried.
+    fn spend_opener<A: WorldAssets>(&mut self, host: &WorldHost<A>, object: ObjectRef) {
+        let opener = (object != 0)
+            .then(|| host.world.get(object))
+            .flatten()
+            .map(|opener| opener.raw.id);
+        if let Some(id) = opener {
+            let memory = self.memory();
+            memory
+                .tried
+                .extend([Goal::Door(id), Goal::Talk(id), Goal::Climb(id)]);
+        }
+        let Some(goal) = self.goal else {
+            return;
+        };
+        let target = match goal {
+            Goal::Door(id) | Goal::Climb(id) | Goal::Talk(id) | Goal::Pickup(id) => id,
+            Goal::Fight(_) | Goal::Explore(_) | Goal::Exit(_) => return,
+        };
+        let opened = match opener {
+            Some(id) => id == target,
+            None => self.attempts > 0,
+        };
+        if opened {
+            self.memory().tried.insert(goal);
+            self.goal = None;
+            self.attempts = 0;
+            self.walks = 0;
+            self.clear_target();
+        }
     }
 
     /// Dialogue: a branch not taken yet, whatever it is, else any; and out,
@@ -2779,6 +2906,7 @@ impl<A: WorldAssets> WorldHost<A> {
                 | BotAction::TownEntrance { .. }
                 | BotAction::CloseScreen
                 | BotAction::DismissDialog
+                | BotAction::ReaderEntry { .. }
         ) {
             return Ok(BotOutcome::NeedsShell);
         }

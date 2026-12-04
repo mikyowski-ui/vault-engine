@@ -2013,6 +2013,10 @@ pub fn replay_bundle_with(folder: &Path, faults: &mut impl Faults) -> AppResult<
 }
 
 #[cfg(test)]
+#[path = "autoplay_reader_tests.rs"]
+mod reader_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::{
