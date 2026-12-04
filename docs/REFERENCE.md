@@ -2835,8 +2835,12 @@ game is untouched: the base data is never searched for `.ogg`.
 - **Talking heads.** An Ogg speech uses its `.LIP` file as an ACM one does,
   with positions in the converted mono stream; without a `.LIP` the mouth
   stays still. A head may come from a layer's own `heads.lst` or from an
-  `[[art]]` row of category `heads`; a registered row has no fidget
-  animations.
+  `[[art]]` row of category `heads`. A registered row's idle fidgets come
+  from its optional `good_fidgets`, `neutral_fidgets` and `bad_fidgets`
+  keys (SPEC-024a Revision 8): with a count above 0 for the mood the head
+  idles between speeches as a listed head with that count does; a row
+  without the keys has no fidget animations and logs `head N has no
+  fidget art to select` once idle.
 - **Replays and hashes.** Audio is outside every hash, save and replay digest.
 
 ### Extended art identifiers and added rows (SPEC-007 section 2.1.1, SPEC-024a section 2.4)
@@ -2872,6 +2876,19 @@ category's list. A mod that needs more uses the extended form.
   Rows between a list file's end and an added row are empty. Each index is explicit and
   unique across enabled layers; a clash, an index inside the served list, or a file
   missing from the layer stops the launch and names the layer.
+- **Head rows.** An `[[art]]` row of category `heads` names a talking head:
+  `file` is its stem (`art/heads/<stem>np.frm` and the other suffixes), and
+  `index` is 0 to 4095. It may add `good_fidgets`, `neutral_fidgets` and
+  `bad_fidgets` (SPEC-024a section 2.4.1), each a decimal integer 0 to 15 and
+  0 when left out: the idle-fidget count for that mood, as the three numbers
+  after the stem of a `heads.lst` row. A count n of 1 to 3 picks among
+  `<stem>nf1.frm` to `<stem>nf<n>.frm` (`gf`, `bf` for the other moods) by
+  the base game's draw; a count of 4 to 15 always shows variant n. The
+  counts are used as written, without checking the fidget files; a missing
+  one is logged when the head would show it. A fidget key on any other
+  category, a negative count, or one above 15 stops the launch naming the
+  line. An export writes only the counts above 0, so a manifest without
+  them keeps its bytes.
 - **Tile remap.** Map tile words keep their 12-bit indexes. A `.tlx` sidecar maps a
   map's local indexes to rows of the tile list: magic `VTLX`, version 1 (2 bytes),
   count N (2 bytes, at most 4096), then N entries of local index (2 bytes, 0-4095, not

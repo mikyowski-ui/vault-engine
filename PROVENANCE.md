@@ -233,6 +233,18 @@ layers, programs, message files and fonts only.
 | SPEC-024a | 7 | `[[readers]]` rows, document and terminal definition files (section 2.6), the words `mod_reader_open`, `mod_reader_last` and `mod_reader_exists`, the refused ranges `0x830B..=0x831F` and `0x8323..=0x83FF`, and the vectors of section 9.7 | D-51 to D-69 |
 | SPEC-020 | 7 | The reader under the single UI state (section 2.10), with its drawing and input routing (section 2.10.6) | D-50 to D-58 |
 
+Engine Wave 2B-2c, of 2026-12-03, was built the same way, from the owner's instruction
+in the orchestration prompt of that day; there is no separate brief file. It gives a
+talking head registered by an `[[art]]` row of category `heads` optional fidget counts,
+answering SPEC-010 Decision D-29. The bound of 15 and the fidget file naming are taken
+from SPEC-006 section 3.11 (an implementing-side default, Decision D-71). Its tests use
+synthetic manifests, layers, head art, programs and speech only.
+
+| Spec | Revision | What it records | Decisions |
+| --- | --- | --- | --- |
+| SPEC-024a | 8 | `good_fidgets`, `neutral_fidgets` and `bad_fidgets` on an `[[art]]` row of category `heads`, 0 to 15 and 0 when absent, drawn and named as a listed head's (section 2.4.1), and vectors F1 to F12 (section 9.8) | D-70 to D-73 |
+| SPEC-010 | 2, Decision D-29's row only | D-29 now points at SPEC-024a section 2.4.1; a row without the keys keeps counts of 0 | SPEC-024a D-70 |
+
 **Which text is canonical (owner instruction, 2026-12-01).** Since the Team A/B split
 ended on 2026-11-01, the specs in `specs/approved/` of this repository are the canonical
 ones. A research-vault revision no longer supersedes them by arriving: it replaces a

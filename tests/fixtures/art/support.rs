@@ -34,6 +34,27 @@ pub fn manifest(
     }
     text
 }
+/// `vault-mod.toml` text registering talking heads (SPEC-024a §2.4,
+/// Revision 8): each row is (stem, index, [good, neutral, bad] fidget
+/// counts) for an `[[art]]` row of category `heads`. A count of 0 writes no
+/// key, so a row of zeros is exactly [`manifest`]'s row.
+pub fn head_manifest(name: &str, rows: &[(&str, u32, [u32; 3])]) -> String {
+    let mut text = format!("name = \"{name}\"\n");
+    for (file, index, counts) in rows {
+        text.push_str(&format!(
+            "\n[[art]]\ncategory = \"heads\"\nfile = \"{file}\"\nindex = {index}\n"
+        ));
+        for (key, count) in ["good_fidgets", "neutral_fidgets", "bad_fidgets"]
+            .iter()
+            .zip(counts)
+        {
+            if *count != 0 {
+                text.push_str(&format!("{key} = {count}\n"));
+            }
+        }
+    }
+    text
+}
 /// A `VTLX` tile remap sidecar, big-endian: magic, version 1 (2 bytes), entry
 /// count (2 bytes), then a 2-byte local index and a 4-byte row per pair. The
 /// pairs are written as given, so a caller can build an invalid sidecar.
@@ -64,5 +85,14 @@ mod tests {
             ]
         );
         assert_eq!(tile_remap(&[]), [0x56, 0x54, 0x4C, 0x58, 0, 1, 0, 0]);
+        assert_eq!(
+            head_manifest("H", &[("modhd", 1, [0; 3])]),
+            manifest("H", &[("heads", "modhd", 1)], &[], &[])
+        );
+        assert_eq!(
+            head_manifest("H", &[("modhd", 1, [0, 1, 2])]),
+            "name = \"H\"\n\n[[art]]\ncategory = \"heads\"\nfile = \"modhd\"\nindex = 1\n\
+             neutral_fidgets = 1\nbad_fidgets = 2\n"
+        );
     }
 }

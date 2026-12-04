@@ -260,7 +260,8 @@ mod tests {
                 ],
                 &[("scenery", "tc_rock.pro", 5000)],
                 &[("tc.map", "maps/tc.tlx")],
-            ),
+            ) + "\n[[art]]\ncategory = \"heads\"\nfile = \"tchead\"\nindex = 120\n\
+                 neutral_fidgets = 1\nbad_fidgets = 2\n",
         )
         .unwrap();
         for (path, bytes) in [
@@ -293,8 +294,11 @@ mod tests {
         );
         assert_eq!(
             found.art.keys().copied().collect::<Vec<_>>(),
-            [(2, 5000), (2, 5001)]
+            [(2, 5000), (2, 5001), (8, 120)]
         );
+        // SPEC-024a Revision 8: a head row's counts travel with the row.
+        assert_eq!(found.art[&(8, 120)].fidgets, [0, 1, 2]);
+        assert_eq!(found.art[&(2, 5000)].fidgets, [0; 3]);
         assert_eq!(found.protos[&(2, 5000)].file, "tc_rock.pro");
         assert_eq!(found.tile_remaps["tc.map"].file, "maps/tc.tlx");
         // A merge keeps both sides' rows.

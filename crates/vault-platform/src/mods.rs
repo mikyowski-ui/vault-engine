@@ -1119,6 +1119,20 @@ mod tests {
             category: 2,
             file: "tc_rock.frm".into(),
             index: 5000,
+            fidgets: [0; 3],
+        };
+        // SPEC-024a Revision 8: a head row's non-zero counts are carried.
+        let head = ArtRegistration {
+            category: vault_formats::fid::HEAD_CATEGORY,
+            file: "tchead".into(),
+            index: 120,
+            fidgets: [0, 1, 15],
+        };
+        let plain_head = ArtRegistration {
+            category: vault_formats::fid::HEAD_CATEGORY,
+            file: "tcplain".into(),
+            index: 121,
+            fidgets: [0; 3],
         };
         let proto = ProtoRegistration {
             category: 0,
@@ -1131,6 +1145,8 @@ mod tests {
         };
         let mut setup = Setup::default();
         setup.art.insert((2, 5000), art.clone());
+        setup.art.insert((8, 120), head.clone());
+        setup.art.insert((8, 121), plain_head.clone());
         setup.protos.insert((0, 5000), proto.clone());
         setup
             .tile_remaps
@@ -1143,7 +1159,27 @@ mod tests {
         };
         write_setup(&output, name, setup).unwrap();
         let written = read_manifest(&output).unwrap().unwrap();
-        assert_eq!(written.art, [art]);
+        assert_eq!(written.art, [art, head, plain_head]);
+        // Keys at 0 are left out; the rows without counts keep their text.
+        let text = std::fs::read_to_string(output.join(MANIFEST)).unwrap();
+        assert!(
+            text.contains(
+                "\n[[art]]\ncategory = \"heads\"\nfile = \"tchead\"\nindex = 120\n\
+                 neutral_fidgets = 1\nbad_fidgets = 15\n\n"
+            ),
+            "{text}"
+        );
+        assert!(
+            text.contains("\n[[art]]\ncategory = \"heads\"\nfile = \"tcplain\"\nindex = 121\n\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains(
+                "\n[[art]]\ncategory = \"scenery\"\nfile = \"tc_rock.frm\"\nindex = 5000\n\n"
+            ),
+            "{text}"
+        );
+        assert!(!text.contains("good_fidgets"), "{text}");
         assert_eq!(written.protos, [proto]);
         assert_eq!(written.tile_remaps, [remap]);
     }

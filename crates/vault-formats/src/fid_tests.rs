@@ -318,6 +318,7 @@ fn art(category: u8, file: &str, index: u32) -> ArtRegistration {
         category,
         file: file.into(),
         index,
+        fidgets: [0; 3],
     }
 }
 

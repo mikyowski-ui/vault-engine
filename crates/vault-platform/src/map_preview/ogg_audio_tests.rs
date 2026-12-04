@@ -295,8 +295,11 @@ const PHONEMES: [u8; 4] = [0, 9, 17, 23];
 /// How the layer adds its head to the heads list.
 #[derive(Clone, Copy, Debug)]
 enum HeadRow {
-    /// A SPEC-024a `[[art]]` row of category `heads` at row 1.
+    /// A SPEC-024a `[[art]]` row of category `heads` at row 1, without
+    /// fidget counts.
     Registered,
+    /// The same row with SPEC-024a Revision 8's `neutral_fidgets = 1`.
+    RegisteredFidgets,
     /// Its own `art/heads/heads.lst`, the base row plus row 1.
     ListFile,
 }
@@ -400,6 +403,9 @@ fn write_layer(root: &Path, row: HeadRow, speech: Speech) -> usize {
         HeadRow::Registered => format!(
             "name = \"Voices\"\n\n[[art]]\ncategory = \"heads\"\nfile = \"{HEAD_STEM}\"\nindex = {HEAD}\n"
         ),
+        HeadRow::RegisteredFidgets => {
+            vault_fixtures::art::head_manifest("Voices", &[(HEAD_STEM, HEAD as u32, [0, 1, 0])])
+        }
         HeadRow::ListFile => {
             files.push((
                 "art/heads/heads.lst".to_owned(),
@@ -468,6 +474,35 @@ fn talking_head(row: HeadRow, speech: Speech, memory: bool) {
     assert_eq!(head.definition.stem, HEAD_STEM, "{at}");
     assert_eq!(head.missing_art, None, "{at}");
     let speech_art = head.mood.speech();
+    if let HeadRow::Registered = row {
+        // Without counts the head opens waiting on its speech art.
+        assert_eq!(
+            (head.phase, head.animation, head.definition.counts),
+            (vault_core::dialogue::HeadPhase::Waiting, speech_art, [0; 3]),
+            "{at}"
+        );
+    }
+    if let HeadRow::RegisteredFidgets = row {
+        // SPEC-006 §3.11 session start: the neutral mood's count of 1
+        // chose variant 1 of its fidget, with no diagnostic, and the
+        // speech that started at once keeps it unshown.
+        assert_eq!(head.definition.counts, [0, 1, 0], "{at}");
+        assert_eq!(head.mood, vault_core::dialogue::Mood::Neutral, "{at}");
+        assert_eq!(
+            (
+                head.phase,
+                head.animation,
+                head.variant,
+                head.diagnostic.as_deref()
+            ),
+            (vault_core::dialogue::HeadPhase::Fidget, 4, 1, None),
+            "{at}"
+        );
+        assert!(
+            head.shown.is_none_or(|shown| shown.animation == speech_art),
+            "{at}: no fidget frame while the speech plays"
+        );
+    }
     assert_eq!(dialogue.speech.as_deref(), Some(&b"hello"[..]), "{at}");
     assert!(preview.speaking, "{at}: the speech plays");
     assert_eq!(
@@ -540,6 +575,51 @@ fn talking_head(row: HeadRow, speech: Speech, memory: bool) {
             preview.status.clear();
         }
         HeadRow::ListFile => assert_quiet(&preview, &at),
+        HeadRow::RegisteredFidgets => {
+            // Revision 8: the registered head idles as a listed head with
+            // a neutral count of 1 does. The wait runs from the retained
+            // timestamp; at the 10-second threshold it draws the next
+            // threshold and the fidget, then shows `modhdnf1.frm` frame 0,
+            // plays its second frame and returns to frame 0, waiting.
+            assert_quiet(&preview, &at);
+            assert_eq!(shown(&preview), Some((speech_art, 0)), "{at}");
+            let speaking = preview.image().unwrap().pixels().to_vec();
+            let mut idle_frames = Vec::new();
+            // 50 ms a tick: the threshold is reached within 200 ticks.
+            for _ in 0..400 {
+                if idle_frames.len() == 3 {
+                    break;
+                }
+                advance(&mut preview, samples);
+                let head = preview.host.world.dialogue.head.as_ref().unwrap();
+                if let Some(frame) = head.shown.filter(|shown| shown.animation == 4)
+                    && idle_frames.last() != Some(&(frame.variant, frame.frame, head.phase))
+                {
+                    idle_frames.push((frame.variant, frame.frame, head.phase));
+                }
+                assert_quiet(&preview, &at);
+            }
+            use vault_core::dialogue::HeadPhase::{Fidget, Waiting};
+            assert_eq!(
+                idle_frames,
+                [(1, 0, Fidget), (1, 1, Fidget), (1, 0, Waiting)],
+                "{at}"
+            );
+            let head = preview.host.world.dialogue.head.as_ref().unwrap();
+            assert_eq!(
+                head.shown_path().as_deref(),
+                Some("art/heads/modhdnf1.frm"),
+                "{at}"
+            );
+            assert_eq!(
+                (head.missing_art.as_ref(), head.diagnostic.as_ref()),
+                (None, None),
+                "{at}"
+            );
+            // The idle portrait is what the dialogue view draws now.
+            assert_ne!(preview.image().unwrap().pixels(), &speaking[..], "{at}");
+            assert!(preview.status.is_empty(), "{at}: zero diagnostics");
+        }
     }
     // The option ends the conversation.
     preview.host.choose_dialogue(Some(0)).unwrap();
@@ -574,6 +654,25 @@ fn an_ogg_talking_head_lip_syncs_with_registered_head_art() {
 fn an_acm_talking_head_with_registered_head_art_behaves_as_before() {
     for memory in [false, true] {
         talking_head(HeadRow::Registered, Speech::Acm, memory);
+    }
+}
+
+/// SPEC-024a Revision 8: a registered `heads` row with `neutral_fidgets =
+/// 1` and its fidget art in the layer shows its idle fidget after `.ogg`
+/// speech, with the mouth following the `.lip` track during it and no
+/// diagnostic.
+#[test]
+fn an_ogg_talking_head_with_registered_fidget_counts_idles_after_speech() {
+    for memory in [false, true] {
+        talking_head(HeadRow::RegisteredFidgets, Speech::Ogg, memory);
+    }
+}
+
+/// The ACM twin of the test above.
+#[test]
+fn an_acm_talking_head_with_registered_fidget_counts_idles_after_speech() {
+    for memory in [false, true] {
+        talking_head(HeadRow::RegisteredFidgets, Speech::Acm, memory);
     }
 }
 

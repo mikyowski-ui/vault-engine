@@ -1,6 +1,6 @@
 # SPEC-024a: Engine Hooks and Mod Scripts
 
-**Status:** approved by the Spec-Author sub-agent (Team A), 2026-10-31, under AGENTS.md "Spec Authoring (Team A)". Revisions 2 and 3 (Team A, 2026-10-31), Revision 4 (2026-11-01, by the implementing side as an owner instruction), Revision 5 (2026-11-27, by the implementing side as owner decisions), Revision 6 (2026-12-01, by the implementing side on the owner brief `docs/manifest-script-dialogue-msg.md`), and Revision 7 (2026-12-01, by the implementing side on the owner brief `docs/terminal-and-note-modal.md`); see "Revision history".
+**Status:** approved by the Spec-Author sub-agent (Team A), 2026-10-31, under AGENTS.md "Spec Authoring (Team A)". Revisions 2 and 3 (Team A, 2026-10-31), Revision 4 (2026-11-01, by the implementing side as an owner instruction), Revision 5 (2026-11-27, by the implementing side as owner decisions), Revision 6 (2026-12-01, by the implementing side on the owner brief `docs/manifest-script-dialogue-msg.md`), Revision 7 (2026-12-01, by the implementing side on the owner brief `docs/terminal-and-note-modal.md`), and Revision 8 (2026-12-03, by the implementing side on the owner's brief of that date for registered talking heads with fidget counts); see "Revision history".
 
 **Provenance.** Author: the Spec-Author sub-agent (Team A), 2026-10-31. Sources:
 
@@ -20,6 +20,8 @@ No decompilation, disassembly, re-implementation source, game asset, research-va
 **Provenance of Revision 5.** Owner decisions of 2026-11-27 on the owner brief `docs/extended-art-namespaces.md` (extended art addressing and additive art and prototype rows), written by the implementing side; the owner ended the Team A/B split on 2026-11-01. Sources: that brief, this spec, SPEC-007, SPEC-017, and the engine this side builds. No decompilation, disassembly, re-implementation source or game asset was used.
 
 **Provenance of Revision 7.** Owner decisions of 2026-12-01 on the owner brief `docs/terminal-and-note-modal.md` (a data-driven document and terminal reader), with every recommended answer of its section 8 taken, written by the implementing side; the owner ended the Team A/B split on 2026-11-01. Sources: that brief, this spec, SPEC-002, SPEC-005, SPEC-006, SPEC-008, SPEC-013, SPEC-014, SPEC-018, SPEC-020, SPEC-024b, and the engine this side builds. No decompilation, disassembly, re-implementation source or game asset was used.
+
+**Provenance of Revision 8.** Owner instruction of 2026-12-03 (the brief of 2026-12-03), given in the orchestration prompt of Engine Wave 2B-2c with no separate brief file: optional fidget counts on a registered `[[art]]` row of category `heads`, answering SPEC-010 Decision D-29. Written by the implementing side; the owner ended the Team A/B split on 2026-11-01. Sources: that brief, this spec, SPEC-006 section 3.11 (the head list's count columns, the packed head identifier, the fidget file names and the fidget draw), SPEC-010 section 6.13 and its Decision D-29, and the engine this side builds. No decompilation, disassembly, re-implementation source or game asset was used.
 
 **Fixtures:** `tests/fixtures/spec024a/`, written by Team A from this spec. They are not in `oracle/`, which is reserved for research-side vectors, with one exception since Revision 4: the hook list is `oracle/SPEC-024/hook-points.tsv` (Decision D-34).
 
@@ -57,6 +59,10 @@ No decompilation, disassembly, re-implementation source, game asset, research-va
   - **Sections 1, 1.1, 2.1, 7.1 and 7.3, and `mod-words.tsv`.** Words `0x8320` `mod_reader_open`, `0x8321` `mod_reader_last` and `0x8322` `mod_reader_exists`, dispatch indices 800 to 802, in the set only with manifest scripting on. The words refused at load are now `0x830B..=0x831F` and `0x8323..=0x83FF`.
   - **Sections 9 and 10.** `tests/fixtures/spec024a/reader.rs`, load-time vectors for the new words and both refused runs, and reader vectors R1 to R14 (section 9.7).
   - **Unchanged.** Every hook, chain rule, earlier word and earlier vector. A session with no `[[readers]]` row has no new word, file, screen, record or hashed value, and its saves and replays keep their bytes.
+- **Revision 8 (2026-12-03, the implementing side).** Owner instruction, on the owner's brief of that date, answering SPEC-010 Decision D-29.
+  - **Section 2.4.** An `[[art]]` row of category `heads` may carry `good_fidgets`, `neutral_fidgets` and `bad_fidgets`, each 0 to 15 and 0 when absent; a registered head with a count above 0 draws and names its fidgets exactly as a listed head does (Decisions D-70 to D-73).
+  - **New section 9.8 and section 10 item 18.** Vectors F1 to F12.
+  - **Unchanged.** Every hook, word, chain rule and earlier vector. A manifest without the three keys parses to the same rows and is written back with the same bytes, and its registered head behaves as Revision 7 says, with the same single diagnostic.
 
 ## Clean-Room Rules for Spec Authors
 
@@ -203,6 +209,7 @@ file = "maps/tc_hall.tlx"    # the VTLX sidecar of SPEC-007 section 2.1.2
 | `category` | `[[art]]` | Yes | One of `items`, `critters`, `scenery`, `walls`, `tiles`, `misc`, `intrface`, `inven`, `heads`, `backgrnd`, `skilldex` (categories 0 to 10) |
 | `file` | `[[art]]` | Yes | One list name, 1 to 12 ASCII bytes, with no space, comma, semicolon, TAB, other control byte or folder. Kept lowercased |
 | `index` | `[[art]]` | Yes | Decimal integer 0 to 16,777,215; 0 to 4095 for `critters` and `heads` |
+| `good_fidgets`, `neutral_fidgets`, `bad_fidgets` | `[[art]]` | No, default 0 | (Revision 8.) Decimal integer 0 to 15, allowed only on a row whose `category` is `heads`: the head's fidget count for that mood (section 2.4.1) |
 | `category` | `[[protos]]` | Yes | One of `items`, `critters`, `scenery`, `walls`, `tiles`, `misc` (categories 0 to 5) |
 | `file` | `[[protos]]` | Yes | A `.pro` file name with no folder and no space. Kept lowercased |
 | `index` | `[[protos]]` | Yes | Decimal integer 1 to 16,777,215: the PID's one-based entry number |
@@ -219,7 +226,7 @@ file = "maps/tc_hall.tlx"    # the VTLX sidecar of SPEC-007 section 2.1.2
 
 **Refused.** Each of these stops the launch. `[Safe rule]`
 
-- In one manifest, with `mod_list:` and the folder's name, as a malformed manifest does today: an unknown key, a missing key, or a value outside the table above; an `[[art]]` `index` above 4095 for `critters` or `heads`; two rows of one table with the same (category, index), or two `[[tile_remap]]` rows for one map.
+- In one manifest, with `mod_list:` and the folder's name, as a malformed manifest does today: an unknown key, a missing key, or a value outside the table above; an `[[art]]` `index` above 4095 for `critters` or `heads`; (Revision 8) a fidget key on an `[[art]]` row of any category but `heads`, whatever its value, or a fidget count below 0 or above 15 (section 2.4.1); two rows of one table with the same (category, index), or two `[[tile_remap]]` rows for one map.
 - Across enabled layers, as a script conflict is: two layers registering one art (category, index), one prototype (category, index), or one map's remap. The message names both mods.
 - Against the served files, with `mod registration: "<mod name>":` and the row:
   - an `[[art]]` `index` below the row count of the list file the VFS serves for its category: `[[art]] <category> row <index> is inside art/<category>/<category>.lst's <count> rows`;
@@ -227,7 +234,25 @@ file = "maps/tc_hall.tlx"    # the VTLX sidecar of SPEC-007 section 2.1.2
   - a `[[tile_remap]]` whose map or sidecar the VFS does not serve, or whose sidecar breaks SPEC-007 section 2.1.2: `[[tile_remap]] of map <map>: ...`.
 - An `[[art]]` `file` that no layer serves is **not** refused: the row has a name and no file, and an object with that art is logged and not drawn (Decision D-44).
 
-**Talking heads and layer audio (added with SPEC-010 Revision 2).** A talking-head index resolves through the resolved `heads` list: the served `art/heads/heads.lst` first (base data, or a layer that replaces it whole), then a layer's registered `[[art]]` row of category `heads` at that index, whose `file` is the head's stem. A row that no list or registration supplies, including an empty gap row, is a missing head as before (SPEC-006 section 3.11 safe rule). `[Must-match]` for rows of the served list. A registered `heads` row carries no fidget counts, so its head has none: the counts are 0 for every mood, with no probing of fidget files; the session-start draw and the idle-wait draws are made as SPEC-006 section 3.11 gives for a count of 0, and the head shows only its speech frames, with that section's safe-rule diagnostic (SPEC-010 Decision D-29). `[Safe rule]` A layer may ship a head's speech as `.acm` or Ogg Vorbis `.ogg` files beside its `.LIP` files; which file a request reads is SPEC-010 section 6.13.
+**Talking heads and layer audio (added with SPEC-010 Revision 2).** A talking-head index resolves through the resolved `heads` list: the served `art/heads/heads.lst` first (base data, or a layer that replaces it whole), then a layer's registered `[[art]]` row of category `heads` at that index, whose `file` is the head's stem. A row that no list or registration supplies, including an empty gap row, is a missing head as before (SPEC-006 section 3.11 safe rule). `[Must-match]` for rows of the served list. A registered `heads` row takes its fidget counts from its own `good_fidgets`, `neutral_fidgets` and `bad_fidgets` keys (section 2.4.1, Revision 8). A mood whose count is 0, which is every mood of a row without those keys, has no fidget: the session-start draw and the idle-wait draws are made as SPEC-006 section 3.11 gives for a count of 0, and the head shows only its speech frames in that mood, with that section's safe-rule diagnostic (SPEC-010 Decision D-29). `[Safe rule]` A layer may ship a head's speech as `.acm` or Ogg Vorbis `.ogg` files beside its `.LIP` files; which file a request reads is SPEC-010 section 6.13.
+
+#### 2.4.1 Fidget counts of a registered head (Revision 8)
+
+```toml
+[[art]]
+category = "heads"
+file = "modhd"               # the head's stem: art/heads/modhd<suffix>.frm
+index = 1
+neutral_fidgets = 1          # art/heads/modhdnf1.frm
+```
+
+1. **The keys.** `good_fidgets`, `neutral_fidgets` and `bad_fidgets` are the counts for moods good, neutral and bad, in that order, the same three a served head list row spells as `stem,good-count,neutral-count,bad-count` (SPEC-006 section 3.11). Each is optional and 0 when absent. Each is a decimal integer from 0 to 15. `[Must-match]`
+2. **Only on heads.** A fidget key on an `[[art]]` row whose `category` is not `heads` stops the launch, even with the value 0, because no other category has fidgets. The keys may come in any order within the row, before or after `category`. The message names the line of the row's first fidget key: `` `<key>` is only for `[[art]]` rows of category "heads", not "<category>" ``. `[Safe rule]`
+3. **The bound.** A count below 0 or above 15 stops the launch with the key's line and `` `<key>` is a whole number from 0 to 15, not <value> ``; a fraction or exponent gives the existing `is a decimal integer` message. 15 is the largest count a listed head can use without aliasing: a count of 4 or more selects that count itself as the variant (SPEC-006 section 3.11, the count-retaining fallback), and the packed head identifier keeps the variant modulo 16 in its bits 12-15, which is also the number the fidget file name carries, so a count of 16 or more would name variant (count modulo 16) instead. `[Safe rule]` (Decision D-71.)
+4. **The draw and the files.** A registered head's counts feed the same lookup as a listed head's: the mood's count goes to SPEC-006 section 3.11's fidget draw unchanged, with its thresholds, idle-counter reset and count-retaining fallback, and the chosen variant v of mood good, neutral or bad names `art/heads/<file>gf<v>.frm`, `<file>nf<v>.frm` or `<file>bf<v>.frm`, with the packed identifier `0x08000000 + selector x 65536 + (v modulo 16) x 4096 + index`. There is no new draw rule, no extra random draw, and no other naming. `[Must-match]`
+5. **No probing.** A registered head's counts are used as written; the engine does not check its fidget files when the head is looked up. SPEC-006 section 3.11's column safe rule, which keeps a listed head's first-column count when a fidget file is missing, does not apply: a registered row has no first column to fall back to. A fidget file that no layer serves is SPEC-006 section 3.11's missing-art safe rule at the tick that needs it: the current frame stays and one `talking-head art unavailable` diagnostic is written. This is the head-art path every head shares; no vector of section 9.8 covers it for a registered head. `[Safe rule]` (Decision D-72.)
+6. **Writing.** The manifest writer writes a fidget key exactly when its count is above 0, after `index`, in the order good, neutral, bad; a count of 0 is the default and is not written. A manifest without the keys is written with the same bytes as before this revision, and a written manifest reads back to the same rows. The writer refuses a row it could not read back: a count above 15, or a count above 0 on a row of another category. An exported setup carries the registered rows with their counts. `[Must-match]` (Decision D-73.) The layer's `README.txt` lists a row with a count above 0 with `(fidgets: good <g>, neutral <n>, bad <b>)` after its path, and a row without counts as before. `[May-improve]`
+7. **Nothing else changes.** The counts add no value to `state_hash`, `combat_hash`, a save or a replay record. A row's (category, index) conflicts are as before; two layers registering one head index still stop the launch whatever their counts. `[Must-match]`
 
 ### 2.5 Dialogue files of registered script rows (Revision 6)
 
@@ -891,6 +916,25 @@ All synthetic, from `tests/fixtures/spec024a/reader.rs`. `tc_term.msg` holds 100
 | R13 | Each of vector D's files (`id = "Cell Console"`, an entry with `menu = "nowhere"`, `password = 120` with `attempts_gvar = -1`, ten entries in one menu) | Build the session | Refused, as section 2.6.3 says |
 | R14 | No `[[readers]]` row | Build and set up a session | No diagnostic and the same `state_hash`; without a scripted layer, no word `0x8320..=0x8322` in its set |
 
+### 9.8 Fidget count vectors (Revision 8)
+
+All synthetic. Each manifest is `name = "a"` followed by one `[[art]]` row; the base row is `category = "heads"`, `file = "modhd"`, `index = 1`. The session vectors use a layer "Voices" over the synthetic corpus, whose `heads.lst` has one row, so row 1 is the registration. The layer ships `art/heads/modhd<suffix>.frm` for `gf1`, `nf1`, `bf1`, the six reaction suffixes (two frames each) and `gp`, `np`, `bp` (nine frames each), a talk script whose `start_gdialog` opens head 1 and whose reply 100 has sound field `hello`, and `sound/speech/modhd/hello.ogg` with `hello.lip` (four phonemes). The critter's reaction gives the neutral mood.
+
+| Vector | Row | Result |
+| --- | --- | --- |
+| F1 | The base row with `neutral_fidgets = 1` | Accepted; counts (0, 1, 0) |
+| F2 | The base row alone | Accepted; counts (0, 0, 0); written back as `[[art]]`, `category = "heads"`, `file = "modhd"`, `index = 1` and nothing more for the row, the same bytes as before Revision 8 |
+| F3 | `bad_fidgets = 15`, `good_fidgets = 3`, then the base row's keys, then `neutral_fidgets = 0` | Accepted; counts (3, 0, 15); written back with `good_fidgets = 3` then `bad_fidgets = 15` after `index` and no `neutral_fidgets`, and read back to the same row |
+| F4 | `category = "scenery"`, `file = "a.frm"`, `index = 5000`, `neutral_fidgets = 1` | Refused at the `neutral_fidgets` line: `` `neutral_fidgets` is only for `[[art]]` rows of category "heads", not "scenery" `` |
+| F5 | F4 with `neutral_fidgets = 0` | Refused as F4 |
+| F6 | `bad_fidgets = 0`, then `category = "critters"`, `file = "a"`, `index = 1` | Refused at the `bad_fidgets` line, naming `bad_fidgets` and `"critters"` |
+| F7 | The base row with `neutral_fidgets = -1` | Refused at that key's line: `` `neutral_fidgets` is a whole number from 0 to 15, not -1 `` |
+| F8 | The base row with `bad_fidgets = 16` | Refused at that key's line: `` `bad_fidgets` is a whole number from 0 to 15, not 16 `` |
+| F9 | The base row with `good_fidgets = 1.5` | Refused at that key's line: `` `good_fidgets` is a decimal integer, not 1.5 `` |
+| F10 | Session: "Voices" registers F1; talk to the critter | At open, before any speech frame, the session-start draw has chosen selector 4 (neutral fidget) variant 1, `art/heads/modhdnf1.frm`, and nothing is drawn yet (SPEC-006 section 3.11). While the speech plays, each tick shows the speech frame (selector 10) of the `.lip` phoneme at the speech position. At the normal end the head shows speech frame 0 and waits. When the time since the retained timestamp, still zero, reaches the current threshold (10 seconds at program start), that tick makes the threshold draw and the fidget draw and shows selector 4 variant 1 frame 0 (`art/heads/modhdnf1.frm`); the fidget plays its second frame and returns to frame 0, waiting, and the dialogue view's image changes from the speech frame to the fidget. No line `has no fidget art to select` or `selects no fidget` is written. The same holds for a folder layer and a layer in memory, with `.acm` speech in place of `.ogg` |
+| F11 | Session: "Voices" registers F2 | As Revision 7: at open the head waits on selector 10; after the speech, the first idle tick writes exactly `head 1 has no fidget art to select` and keeps speech frame 0. The same for both layer kinds and both codecs |
+| F12 | Two layers over the synthetic corpus (base row `synth,3,2,1` with every fidget file): one serves `heads.lst` with row 1 `listed,1,2,3` and `listedgf1`, `listednf1`, `listednf2`, `listedbf1`, `listedbf2`, `listedbf3`; the other registers `modhd` at 2 with counts (1, 2, 3) and `basehd` at 3 with (3, 2, 1). In each mood and for seeds 1, 7 and 12345, open the head, end a speech at 2.5 s, react with 49 at 30 s, and tick every 100 ms for a minute with two-frame art at 10 fps | Head 2's counts equal head 1's, (1, 2, 3); head 3's equal head 0's, (3, 2, 1). Each pair makes the same random draws and shows the same frames, phases, variants and idle values at every tick, with no diagnostic; the session-start draw is the only one at open, and a fidget is chosen |
+
 ## 10. Required Tests
 
 1. Every row of `hook-order.tsv` and `hook-order-rev4.tsv`, on the engine's chain: the turn order, the outcome, ret0 after each turn, and the result.
@@ -910,6 +954,7 @@ All synthetic, from `tests/fixtures/spec024a/reader.rs`. `tc_term.msg` holds 100
 15. With sfall mode off, Esc stops a rest at once with no `HOOK_RESTTIMER` member, and at the next step with one. Under `fallout1`, a row on `HOOK_CARTRAVEL` or `HOOK_ENCOUNTER` runs nothing.
 16. Revision 5: vectors W23 to W27; every refusal of section 2.4; a registered art row and prototype resolving from the layer, through a map, a slot save and a load of a load with the identifier kept bit for bit; the same save in a session without the layer; and a session with none of section 2.4's rows unchanged.
 17. Revision 7: vectors R1 to R14; the three words through synthetic programs, including -1 from session setup, from a hook member, with another modal open and for a failed operand, and `mod_reader_exists` 1 and 0; the load-time vectors of both refused runs; every refusal of section 2.6.3; a slot image that is the same after using a reader and differs only through the named global after a `set_gvar`; and a session without readers that hashes as before.
+18. Revision 8: vectors F1 to F12; a manifest of section 2.4's rows without the keys written back with unchanged bytes; counts reaching the head for folder and in-memory layers in either layer order; the export carrying non-zero counts and leaving out zero ones; and F11's single diagnostic unchanged.
 
 ## 11. Decisions
 
@@ -986,6 +1031,10 @@ Each decision is marked as an owner instruction or a Team A default.
 | D-67 | `mod_reader_open`'s failed operand pushes -1 (the brief's section 4 item 8), not section 7.2's int 0. `mod_reader_last` is cleared when a reader opens and set when it closes; a document leaves it `""` | Implementing-side default | -1 is the word's "did not open" result |
 | D-68 | A map teardown drops an open reader | Implementing-side default | Its program, if a map program, is freed with the map; the world does not advance while a reader is open, so this happens only when the shell itself ends the map |
 | D-69 | The reader words are in the set whenever manifest scripting is on, as every word of section 7 is, not only when some layer registers a reader | Implementing-side default, on the brief's section 2.1 ("so the words load") and the owner's instruction that they load as the other mod words do | `mod_reader_exists` exists to test for a reader another layer may not register; a session without scripted layers keeps its word set |
+| D-70 | A registered `[[art]]` row of category `heads` may carry `good_fidgets`, `neutral_fidgets` and `bad_fidgets`, each 0 when absent; any other category, a negative count and a count above the bound are refused; a manifest without them parses and writes as before; a count above 0 uses a listed head's fidget draw and file names (section 2.4.1). This answers SPEC-010 Decision D-29 | Owner instruction (brief of 2026-12-03) | A mod head can idle like a listed head without replacing `heads.lst`, which only one layer can do |
+| D-71 | The bound is 15 | Implementing-side default, on the brief's instruction to take the bound from the existing head rules | SPEC-006 section 3.11: a count of 4 or more is kept as the variant, and the packed identifier and the file name carry the variant modulo 16, so 15 is the largest count that names its own file. Listed heads' list text allows any integer, but no larger count selects a distinct fidget |
+| D-72 | A registered head's counts are used as written, without probing its fidget files; a missing file is SPEC-006 section 3.11's missing-art safe rule | Implementing-side default | The column probe exists to correct the reference's first-column reading of a list row, which a registered row does not have; the counts are the mod author's own declaration |
+| D-73 | A fidget key is refused on another category whatever its value, at the line of the row's first fidget key; the writer writes a key only for a count above 0 | Implementing-side default | The brief allows the keys only on heads. 0 is the default, so leaving it out reads back to the same row and keeps every manifest without the keys byte-identical |
 
 ## 12. Clean-Room Verification Checklist
 
@@ -1004,4 +1053,5 @@ Each decision is marked as an owner instruction or a Team A default.
 - [x] Revision 5: written by the implementing side from the owner's decisions and the engine it builds. Vectors W23 to W27 are the engine's `mod_art_fid` test. No source path and no 40-character hexadecimal string was added
 - [x] Revision 6: written by the implementing side from the owner's brief and the engine it builds. Vectors D1 to D13 are the engine's tests, on synthetic data. No source path and no 40-character hexadecimal string
 - [x] Revision 7: written by the implementing side from the owner's brief `docs/terminal-and-note-modal.md` and the engine it builds. Vectors R1 to R14 are the engine's tests, on synthetic data. No source path and no 40-character hexadecimal string
+- [x] Revision 8: written by the implementing side from the owner's brief of 2026-12-03 and the engine it builds; the bound and file naming come from SPEC-006 section 3.11. Vectors F1 to F12 are the engine's tests, on synthetic data: F1 to F9 in `vault-formats`, F10 and F11 in `vault-platform`, F12 in `vault-core`. No source path and no 40-character hexadecimal string
 - [ ] The research linter was not run: Team A has no access to it

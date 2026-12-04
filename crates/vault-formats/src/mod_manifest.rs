@@ -50,6 +50,12 @@
 //! file = "tc_rock1.frm"    # a list name, under art/scenery/
 //! index = 5000              # the list row; past the base list, unique across mods
 //!
+//! [[art]]
+//! category = "heads"        # a talking head: `file` is its stem
+//! file = "tchead"
+//! index = 120
+//! neutral_fidgets = 1       # optional, heads only: good_, neutral_, bad_fidgets
+//!
 //! [[protos]]
 //! category = "items"        # a SPEC-003 §2.1 prototype category name
 //! file = "00005000.pro"     # under proto/items/
@@ -131,6 +137,15 @@ pub const ART_INDEXES: std::ops::RangeInclusive<u32> = 0..=0x00ff_ffff;
 /// The art `index` range for critters and heads, which stay capped at the
 /// 4,096 rows plain identifiers address.
 pub const CAPPED_ART_INDEXES: std::ops::RangeInclusive<u32> = 0..=4095;
+/// SPEC-024a Revision 8: the largest idle-fidget count of a `heads` row.
+/// A count above 3 selects the count itself as the variant (SPEC-006
+/// §3.11), and the fidget file name and the packed identifier hold the
+/// variant modulo 16, so 15 is the largest count whose fidget file the
+/// name scheme addresses without wrapping (an implementing-side default).
+pub const MAX_HEAD_FIDGETS: u32 = 15;
+/// The optional `[[art]]` fidget keys of a `heads` row, in
+/// [`ArtRegistration::fidgets`] order (good, neutral, bad).
+pub const FIDGET_KEYS: [&str; 3] = ["good_fidgets", "neutral_fidgets", "bad_fidgets"];
 /// A registered prototype's `index` range (a PID's one-based entry number).
 pub const PROTO_INDEXES: std::ops::RangeInclusive<u32> = 1..=0x00ff_ffff;
 /// SPEC-003 §2.1's prototype category names, in category order (the
@@ -318,6 +333,10 @@ pub struct ArtRegistration {
     /// The list row: [`ART_INDEXES`], and [`CAPPED_ART_INDEXES`] for
     /// critters (1) and heads (8).
     pub index: u32,
+    /// SPEC-024a Revision 8: a `heads` row's idle-fidget counts, good,
+    /// neutral and bad ([`FIDGET_KEYS`]), each 0 to [`MAX_HEAD_FIDGETS`];
+    /// `[0; 3]` when the keys are absent, and always for other categories.
+    pub fidgets: [u32; 3],
 }
 
 /// A `[[protos]]` entry: `proto/<category directory>/<file>` is the
@@ -485,6 +504,9 @@ impl ModManifest {
         // Where each `[[art]]`, `[[protos]]` and `[[tile_remap]]` entry
         // began, for the checks that span rows.
         let mut row_lines: [Vec<usize>; 3] = Default::default();
+        // Revision 8: each `[[art]]` entry's first fidget key and its line,
+        // checked against the row's category once the row is complete.
+        let mut fidget_keys: Vec<Option<(usize, &'static str)>> = Vec::new();
         // Where each `[[readers]]` entry began.
         let mut reader_lines: Vec<usize> = Vec::new();
         for (index, raw) in text.lines().enumerate() {
@@ -538,6 +560,7 @@ impl ModManifest {
                         "art" => {
                             manifest.art.push(ArtRegistration::default());
                             row_lines[0].push(line);
+                            fidget_keys.push(None);
                             Section::Art
                         }
                         "protos" => {
@@ -859,7 +882,15 @@ impl ModManifest {
                             art.file = name.to_ascii_lowercase();
                         }
                         "index" => art.index = decimal(value, ART_INDEXES)?,
-                        _ => return Err(error(format!("unknown key `{key}` in `[[art]]`"))),
+                        _ => {
+                            let Some(slot) = FIDGET_KEYS.iter().position(|name| *name == key)
+                            else {
+                                return Err(error(format!("unknown key `{key}` in `[[art]]`")));
+                            };
+                            art.fidgets[slot] = decimal(value, 0..=MAX_HEAD_FIDGETS)?;
+                            let first = fidget_keys.last_mut().expect("the entry exists");
+                            first.get_or_insert((line, FIDGET_KEYS[slot]));
+                        }
                     }
                 }
                 Section::Proto => {
@@ -969,7 +1000,7 @@ impl ModManifest {
             });
         }
         manifest.check_scripting()?;
-        manifest.check_rows(&row_lines)?;
+        manifest.check_rows(&row_lines, &fidget_keys)?;
         manifest.check_readers(&reader_lines)?;
         Ok(manifest)
     }
@@ -977,11 +1008,29 @@ impl ModManifest {
     /// manifest: the critter and head index cap, a (category, index)
     /// registered twice, and a second remap for one map. `lines` are where
     /// each `[[art]]`, `[[protos]]` and `[[tile_remap]]` entry began.
-    fn check_rows(&self, lines: &[Vec<usize>; 3]) -> Result<(), ManifestError> {
+    /// SPEC-024a Revision 8: a fidget key (`fidget_keys`, each `[[art]]`
+    /// entry's first, with its line) on a row whose category is not
+    /// `heads`, whatever its value.
+    fn check_rows(
+        &self,
+        lines: &[Vec<usize>; 3],
+        fidget_keys: &[Option<(usize, &str)>],
+    ) -> Result<(), ManifestError> {
         let at = |line: usize, message: String| Err(ManifestError { line, message });
         for (row, art) in self.art.iter().enumerate() {
             let line = lines[0][row];
             let directory = crate::fid::ART_DIRECTORIES[usize::from(art.category)];
+            if let Some(&Some((key_line, key))) = fidget_keys.get(row)
+                && art.category != crate::fid::HEAD_CATEGORY
+            {
+                return at(
+                    key_line,
+                    format!(
+                        "`{key}` is only for `[[art]]` rows of category \"heads\", not \
+                         \"{directory}\""
+                    ),
+                );
+            }
             if matches!(
                 art.category,
                 crate::fid::CRITTER_CATEGORY | crate::fid::HEAD_CATEGORY
@@ -1211,6 +1260,13 @@ impl ModManifest {
             text += &quote("category", category)?;
             text += &quote("file", &art.file)?;
             text += &format!("index = {}\n", art.index);
+            // Revision 8: a count of 0 is the default and is not written,
+            // so a row without counts keeps its bytes.
+            for (key, count) in FIDGET_KEYS.iter().zip(art.fidgets) {
+                if count != 0 {
+                    text += &format!("{key} = {count}\n");
+                }
+            }
         }
         for proto in &self.protos {
             let category = PROTO_CATEGORIES
@@ -1334,9 +1390,14 @@ impl ModManifest {
                     .copied()
                     .unwrap_or("?");
                 text += &format!(
-                    "  {directory} art row {}: art/{directory}/{}\n",
+                    "  {directory} art row {}: art/{directory}/{}",
                     art.index, art.file
                 );
+                if art.fidgets != [0; 3] {
+                    let [good, neutral, bad] = art.fidgets;
+                    text += &format!(" (fidgets: good {good}, neutral {neutral}, bad {bad})");
+                }
+                text += "\n";
             }
             for proto in &self.protos {
                 let directory = PROTO_CATEGORIES
@@ -2239,12 +2300,14 @@ mod registration_tests {
                 ArtRegistration {
                     category: 2,
                     file: "tc_rock1.frm".into(),
-                    index: 5000
+                    index: 5000,
+                    fidgets: [0; 3],
                 },
                 ArtRegistration {
                     category: 1,
                     file: "tcmutn".into(),
-                    index: 4095
+                    index: 4095,
+                    fidgets: [0; 3],
                 },
             ]
         );
@@ -2427,6 +2490,273 @@ mod registration_tests {
             art(art_row)
         ))
         .unwrap();
+    }
+
+    /// SPEC-024a Revision 8: `good_fidgets`, `neutral_fidgets` and
+    /// `bad_fidgets` on a `heads` row, each defaulting to 0; the writer
+    /// carries the non-zero ones only.
+    #[test]
+    fn head_fidget_counts_parse_default_and_write_back() {
+        let text = "name = \"Heads\"\n\
+                    [[art]]\ncategory = \"heads\"\nfile = \"tchead\"\nindex = 120\n\
+                    neutral_fidgets = 1\n\
+                    [[art]]\nbad_fidgets = 15\ngood_fidgets = 3\ncategory = \"heads\"\n\
+                    file = \"tcboss\"\nindex = 121\nneutral_fidgets = 0\n\
+                    [[art]]\ncategory = \"heads\"\nfile = \"tcplain\"\nindex = 122\n";
+        let manifest = ModManifest::parse(text).unwrap();
+        assert_eq!(
+            manifest
+                .art
+                .iter()
+                .map(|row| (row.file.as_str(), row.fidgets))
+                .collect::<Vec<_>>(),
+            [
+                ("tchead", [0, 1, 0]),
+                ("tcboss", [3, 0, 15]),
+                ("tcplain", [0; 3])
+            ]
+        );
+        let written = manifest.to_toml().unwrap();
+        assert!(
+            written.contains(
+                "[[art]]\ncategory = \"heads\"\nfile = \"tchead\"\nindex = 120\n\
+                 neutral_fidgets = 1\n\n"
+            ),
+            "{written}"
+        );
+        assert!(
+            written.contains("index = 121\ngood_fidgets = 3\nbad_fidgets = 15\n\n"),
+            "{written}"
+        );
+        assert!(
+            written.ends_with("file = \"tcplain\"\nindex = 122\n"),
+            "{written}"
+        );
+        assert!(!written.contains("= 0\n"), "{written}");
+        assert_eq!(ModManifest::parse(&written).unwrap(), manifest);
+        let readme = manifest.readme(&[]);
+        assert!(
+            readme.contains(
+                "  heads art row 121: art/heads/tcboss (fidgets: good 3, neutral 0, bad 15)\n"
+            ),
+            "{readme}"
+        );
+        assert!(
+            readme.contains("  heads art row 122: art/heads/tcplain\n"),
+            "{readme}"
+        );
+        // The registry keeps the counts.
+        let registry = ModRegistry::build([&manifest]).unwrap();
+        assert_eq!(
+            registry
+                .art_rows(crate::fid::HEAD_CATEGORY)
+                .map(|row| row.fidgets)
+                .collect::<Vec<_>>(),
+            [[0, 1, 0], [3, 0, 15], [0; 3]]
+        );
+        // The writer refuses counts it could not read back.
+        let mut bad = manifest.clone();
+        bad.art[0].fidgets[1] = MAX_HEAD_FIDGETS + 1;
+        assert!(bad.to_toml().is_err());
+        let mut bad = ModManifest::parse(ROWS).unwrap();
+        bad.art[0].fidgets = [1, 0, 0];
+        assert!(bad.to_toml().is_err(), "a scenery row carries no counts");
+    }
+
+    /// SPEC-024a Revision 8: a manifest without the fidget keys parses to
+    /// counts of 0 and writes exactly the bytes it wrote before them.
+    #[test]
+    fn manifests_without_fidget_keys_keep_their_bytes() {
+        let manifest = ModManifest::parse(ROWS).unwrap();
+        assert!(manifest.art.iter().all(|row| row.fidgets == [0; 3]));
+        assert_eq!(
+            manifest.to_toml().unwrap(),
+            "# A Vault Engine mod layer's manifest (see README.txt).\n\
+             name = \"Total conversion\"\n\
+             \n[[art]]\ncategory = \"scenery\"\nfile = \"tc_rock1.frm\"\nindex = 5000\n\
+             \n[[art]]\ncategory = \"critters\"\nfile = \"tcmutn\"\nindex = 4095\n\
+             \n[[protos]]\ncategory = \"items\"\nfile = \"00005000.pro\"\nindex = 5000\n\
+             \n[[protos]]\ncategory = \"misc\"\nfile = \"last.pro\"\nindex = 16777215\n\
+             \n[[tile_remap]]\nmap = \"tc_hall.map\"\nfile = \"maps/tc_hall.tlx\"\n"
+        );
+        let heads = ModManifest::parse(
+            "name = \"h\"\n[[art]]\ncategory = \"heads\"\nfile = \"modhd\"\nindex = 1\n",
+        )
+        .unwrap();
+        assert_eq!(
+            heads.art,
+            [ArtRegistration {
+                category: crate::fid::HEAD_CATEGORY,
+                file: "modhd".into(),
+                index: 1,
+                fidgets: [0; 3],
+            }]
+        );
+        assert_eq!(
+            heads.to_toml().unwrap(),
+            "# A Vault Engine mod layer's manifest (see README.txt).\nname = \"h\"\n\
+             \n[[art]]\ncategory = \"heads\"\nfile = \"modhd\"\nindex = 1\n"
+        );
+        let readme = manifest.readme(&[]);
+        assert!(
+            readme.contains("  scenery art row 5000: art/scenery/tc_rock1.frm\n"),
+            "{readme}"
+        );
+    }
+
+    /// SPEC-024a Revision 8's refusals, naming the line as the other
+    /// `[[art]]` values do: a fidget key on a row of another category
+    /// (whatever its value), a negative count, a count above 15, and a
+    /// value that is not a decimal integer.
+    #[test]
+    fn head_fidget_counts_refuse_bad_values_naming_the_line() {
+        let head = |key: &str| {
+            format!("name = \"a\"\n[[art]]\ncategory = \"heads\"\nfile = \"h\"\nindex = 1\n{key}\n")
+        };
+        for (text, line, needle) in [
+            (
+                "name = \"a\"\n[[art]]\ncategory = \"scenery\"\nfile = \"a.frm\"\nindex = 5000\n\
+                 good_fidgets = 1\n"
+                    .to_owned(),
+                6,
+                "`good_fidgets` is only for `[[art]]` rows of category \"heads\", not \"scenery\"",
+            ),
+            (
+                // The category may follow the key; a 0 is refused too.
+                "name = \"a\"\n[[art]]\nbad_fidgets = 0\nneutral_fidgets = 2\n\
+                 category = \"critters\"\nfile = \"a\"\nindex = 1\n"
+                    .to_owned(),
+                3,
+                "`bad_fidgets` is only for `[[art]]` rows of category \"heads\", not \"critters\"",
+            ),
+            (
+                head("neutral_fidgets = -1"),
+                6,
+                "`neutral_fidgets` is a whole number from 0 to 15, not -1",
+            ),
+            (
+                head("good_fidgets = 16"),
+                6,
+                "`good_fidgets` is a whole number from 0 to 15, not 16",
+            ),
+            (
+                head("bad_fidgets = 1.5"),
+                6,
+                "`bad_fidgets` is a decimal integer, not 1.5",
+            ),
+            (
+                head("bad_fidgets = 1e0"),
+                6,
+                "`bad_fidgets` is a decimal integer",
+            ),
+            (
+                head("good_fidgets = \"1\""),
+                6,
+                "`good_fidgets` is a whole number from 0 to 15",
+            ),
+            (
+                head("good_fidgets = true"),
+                6,
+                "`good_fidgets` is a decimal integer, not true",
+            ),
+            (
+                head("good_fidgets = 1\ngood_fidgets = 2"),
+                7,
+                "duplicate key `good_fidgets`",
+            ),
+            (head("fidgets = 1"), 6, "unknown key `fidgets` in `[[art]]`"),
+            (
+                "name = \"a\"\n[[protos]]\ncategory = \"items\"\nfile = \"a.pro\"\nindex = 1\n\
+                 good_fidgets = 1\n"
+                    .to_owned(),
+                6,
+                "unknown key `good_fidgets` in `[[protos]]`",
+            ),
+        ] {
+            let error = ModManifest::parse(&text).unwrap_err();
+            assert_eq!(error.line, line, "{text}: {error}");
+            assert!(error.message.contains(needle), "{text}: {error}");
+        }
+        // Both limits are accepted.
+        for count in [0, MAX_HEAD_FIDGETS] {
+            let manifest = ModManifest::parse(&head(&format!("good_fidgets = {count}"))).unwrap();
+            assert_eq!(manifest.art[0].fidgets, [count, 0, 0]);
+        }
+    }
+
+    /// SPEC-024a §9.8 vectors F1 to F9, as written there.
+    #[test]
+    fn spec024a_fidget_vectors_f1_to_f9() {
+        const BASE: &str = "category = \"heads\"\nfile = \"modhd\"\nindex = 1\n";
+        let row = |body: &str| format!("name = \"a\"\n[[art]]\n{body}");
+        let counts = |body: &str| ModManifest::parse(&row(body)).unwrap().art[0].fidgets;
+        // F1.
+        assert_eq!(counts(&format!("{BASE}neutral_fidgets = 1\n")), [0, 1, 0]);
+        // F2: the same bytes as before Revision 8.
+        let f2 = ModManifest::parse(&row(BASE)).unwrap();
+        assert_eq!(f2.art[0].fidgets, [0; 3]);
+        assert_eq!(
+            f2.to_toml().unwrap(),
+            "# A Vault Engine mod layer's manifest (see README.txt).\nname = \"a\"\n\
+             \n[[art]]\ncategory = \"heads\"\nfile = \"modhd\"\nindex = 1\n"
+        );
+        // F3.
+        let f3 = ModManifest::parse(&row(&format!(
+            "bad_fidgets = 15\ngood_fidgets = 3\n{BASE}neutral_fidgets = 0\n"
+        )))
+        .unwrap();
+        assert_eq!(f3.art[0].fidgets, [3, 0, 15]);
+        let written = f3.to_toml().unwrap();
+        assert!(
+            written.ends_with("index = 1\ngood_fidgets = 3\nbad_fidgets = 15\n"),
+            "{written}"
+        );
+        assert!(!written.contains("neutral_fidgets"), "{written}");
+        assert_eq!(ModManifest::parse(&written).unwrap(), f3);
+        // F4 to F9: (body, line, message).
+        let scenery = "category = \"scenery\"\nfile = \"a.frm\"\nindex = 5000\n";
+        for (body, line, message) in [
+            (
+                format!("{scenery}neutral_fidgets = 1\n"),
+                6,
+                "`neutral_fidgets` is only for `[[art]]` rows of category \"heads\", not \
+                 \"scenery\"",
+            ),
+            (
+                format!("{scenery}neutral_fidgets = 0\n"),
+                6,
+                "`neutral_fidgets` is only for `[[art]]` rows of category \"heads\", not \
+                 \"scenery\"",
+            ),
+            (
+                "bad_fidgets = 0\ncategory = \"critters\"\nfile = \"a\"\nindex = 1\n".to_owned(),
+                3,
+                "`bad_fidgets` is only for `[[art]]` rows of category \"heads\", not \
+                 \"critters\"",
+            ),
+            (
+                format!("{BASE}neutral_fidgets = -1\n"),
+                6,
+                "`neutral_fidgets` is a whole number from 0 to 15, not -1",
+            ),
+            (
+                format!("{BASE}bad_fidgets = 16\n"),
+                6,
+                "`bad_fidgets` is a whole number from 0 to 15, not 16",
+            ),
+            (
+                format!("{BASE}good_fidgets = 1.5\n"),
+                6,
+                "`good_fidgets` is a decimal integer, not 1.5",
+            ),
+        ] {
+            let error = ModManifest::parse(&row(&body)).unwrap_err();
+            assert_eq!(
+                (error.line, error.message.as_str()),
+                (line, message),
+                "{body}"
+            );
+        }
     }
 
     #[test]

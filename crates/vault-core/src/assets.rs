@@ -567,11 +567,14 @@ impl VfsWorldAssets {
     }
     /// SPEC-024a §2.4 a head row past the served `art/heads/heads.lst`: the
     /// resolved list's registered `[[art]]` row of category `heads` gives
-    /// the stem. A registered row names a file only, so it carries no
-    /// fidget counts: the head has none (`[0; 3]`, the SPEC-006 §3.11 safe
-    /// rule for a count of zero), and its fidget files are not probed. A
-    /// row no layer registers (or an empty gap row) is a missing head, as
-    /// before.
+    /// the stem, and (Revision 8) its optional `good_fidgets`,
+    /// `neutral_fidgets` and `bad_fidgets` give the counts, in
+    /// `HeadDefinition::counts` order. The counts are used as written, with
+    /// no probing of fidget files: a registered row has no first column to
+    /// fall back to, and a fidget file that cannot load is the SPEC-006
+    /// §3.11 safe rule when it is shown. Without the keys the counts are
+    /// `[0; 3]`, the safe rule for a count of zero, as before. A row no
+    /// layer registers (or an empty gap row) is a missing head, as before.
     fn registered_head(&self, index: i32) -> Result<HeadDefinition, WorldError> {
         let missing = || WorldError::Invalid("missing head".into());
         if self
@@ -589,10 +592,19 @@ impl VfsWorldAssets {
             .ok_or_else(missing)?;
         let stem = std::str::from_utf8(token)
             .map_err(|_| WorldError::Invalid("invalid head stem".into()))?;
+        // The manifest caps each count at 15, so the conversion is exact.
+        let counts = self
+            .registry
+            .art
+            .get(&(vault_formats::fid::HEAD_CATEGORY, index as u32))
+            .map_or([0; 3], |row| {
+                row.fidgets
+                    .map(|count| i32::try_from(count).unwrap_or(i32::MAX))
+            });
         Ok(HeadDefinition {
             index: index as u16,
             stem: stem.into(),
-            counts: [0; 3],
+            counts,
         })
     }
     /// What the mod layers register.
