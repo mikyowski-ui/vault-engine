@@ -3700,6 +3700,11 @@ The replay's JSON report then holds one row per `fight`, for example
 `tick` records after a fight are played that much later, so the log can go on as
 written.
 
+The bot attacks only critters hostile to the player: those fighting the player or
+the player's team, and their teammates. A neutral in combat, such as a hostage, is
+left alone, and once no hostile is left the bot asks to end combat. A neutral that
+turns on the player is fought from then on.
+
 ```sh
 # Headless: no window, GPU, audio or sleeping. Status 1 on a failure.
 vault-platform --autoplay-headless --corpus-dir DATA --preview-map maps/NAME.map \

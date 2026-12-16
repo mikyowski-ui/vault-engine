@@ -6,7 +6,8 @@
 //! order for a bot step: the agent decides, its action is applied, the frame
 //! runs. While combat is not running it only waits (a dialogue, barter screen
 //! or reader closing by itself, or combat starting). Once combat runs, every
-//! decision is the agent's own, as in an autoplay run: target choice, healing,
+//! decision is the agent's own, as in an autoplay run: target choice (only
+//! critters hostile to the player, addendum 1), healing,
 //! reloads, fists and ending turns, and the dialog boxes and screens it
 //! closes. Non-player turns run as the frames run them.
 //!
@@ -23,8 +24,8 @@ use crate::AppResult;
 use serde::Serialize;
 use std::collections::BTreeSet;
 use vault_core::{
-    CommandId, ObjectRef,
-    autoplay::{AutoplayAgent, BotOutcome, BotScreen},
+    CommandId,
+    autoplay::{AutoplayAgent, BotOutcome, BotScreen, hostile_to_player},
     world::WorldState,
 };
 
@@ -69,7 +70,8 @@ struct Tally {
     started: bool,
     round: Option<u32>,
     rounds: u32,
-    /// Everyone who took part on a team other than the player's.
+    /// Every active combatant seen hostile to the player while it ran
+    /// (addendum 1: a neutral in the combat list is not one).
     hostiles: BTreeSet<u32>,
 }
 
@@ -81,11 +83,8 @@ impl Tally {
             self.round = Some(combat.round);
             self.rounds += 1;
         }
-        let team = |critter: ObjectRef| world.critter_state(critter).map_or(0, |state| state.team);
-        let player = world.player;
         for critter in combat.list.iter().take(combat.active).copied() {
-            if critter != player
-                && team(critter) != team(player)
+            if hostile_to_player(world, critter)
                 && let Some(object) = world.get(critter)
             {
                 self.hostiles.insert(object.raw.id);

@@ -5,7 +5,12 @@ use super::*;
 use crate::{
     autoplay_runner::start_world, map_preview::test_support::synthetic_corpus, preview::PreviewArgs,
 };
-use vault_core::{GameProfile, autoplay::BotOutcome, critical::hit_mode};
+use vault_core::{
+    GameProfile, ObjectRef,
+    autoplay::{BotOutcome, hostile_to_player},
+    critical::hit_mode,
+    world::WorldState,
+};
 use vault_fixtures::campaign::{self, Edition};
 
 /// A hex beside the foe.
@@ -234,6 +239,128 @@ fn a_timed_log_goes_on_after_the_fight() {
     // Two header lines, row 0, and one row per `tick` record.
     assert_eq!(stream.lines().count(), 2 + 1 + 3, "{stream}");
     assert_eq!((first, stream), run("second.txt"));
+}
+
+/// A team neither the player's (0) nor the foe's (1).
+const NEUTRAL_TEAM: i32 = 2;
+
+/// Put `id` on the neutral team.
+fn make_neutral(world: &mut MapPreview, id: u32) -> ObjectRef {
+    let world = &mut world.host.world;
+    let critter = world.reference_for_id(id).unwrap();
+    world.critter_state_mut(critter).unwrap().team = NEUTRAL_TEAM;
+    critter
+}
+
+/// Move the friend, once waiting in combat, into the active order, as one
+/// joining does.
+fn join_friend(world: &mut MapPreview, _tick: u64) {
+    let state = &mut world.host.world;
+    let friend = state.reference_for_id(campaign::FRIEND).unwrap();
+    let combat = &mut state.combat_state;
+    if let Some(at) = combat.list[combat.active..]
+        .iter()
+        .position(|c| *c == friend)
+    {
+        let active = combat.active;
+        combat.list.swap(active, active + at);
+        combat.active += 1;
+        assert!(!hostile_to_player(state, friend));
+    }
+}
+
+/// Start combat the way a script's request between non-players does, with
+/// `critter` as both of the pair: nobody goes for the player.
+fn script_combat(world: &mut MapPreview, critter: ObjectRef) {
+    world.host.start_combat(critter, critter).unwrap();
+}
+
+/// A run of `records`, with what `look` reads of the world after them.
+fn ran<R>(
+    mut replay: Replay,
+    records: &[String],
+    look: impl FnOnce(&WorldState) -> R,
+) -> (ReplayReport, R) {
+    replay.run(log(records).as_bytes()).unwrap();
+    let seen = look(&replay.world().unwrap().host.world);
+    (replay.finish(None).unwrap(), seen)
+}
+
+/// Addendum 1 test 1: with the foe and a neutral in combat, the foe dies,
+/// the fight is won, and the neutral stands unhurt; two runs agree.
+#[test]
+fn a_fight_leaves_a_neutral_in_combat_alone() {
+    let fixture = Fixture::new();
+    let run = || {
+        let mut replay = fixture.replay(2);
+        let world = replay.world().unwrap();
+        let friend = make_neutral(world, campaign::FRIEND);
+        let hp = world.host.world.hit_points(friend);
+        replay.fight_hook = Some(join_friend);
+        let (report, after) = ran(replay, &[punch(), fight("")], |world| {
+            let active = &world.combat_state.list[..world.combat_state.active];
+            assert!(!world.combat || active.contains(&friend));
+            (world.is_dead(friend), world.hit_points(friend))
+        });
+        assert_eq!(after, (false, hp), "the neutral was hit");
+        report
+    };
+    let first = run();
+    let row = &first.fights[0];
+    assert_eq!(row.result, FightResult::Won, "{row:?}");
+    assert_eq!(row.killed, [campaign::FOE]);
+    assert_eq!(first, run(), "replays the same");
+}
+
+/// Addendum 1 test 2: combat a script starts with only a neutral in it ends
+/// at once, with no attack on the neutral.
+#[test]
+fn a_fight_with_only_a_neutral_ends_without_an_attack() {
+    let fixture = Fixture::new();
+    let mut replay = fixture.replay(30);
+    let world = replay.world().unwrap();
+    let foe = make_neutral(world, campaign::FOE);
+    script_combat(world, foe);
+    assert!(world.host.world.combat);
+    assert!(!hostile_to_player(&world.host.world, foe));
+    let (report, after) = ran(replay, &[fight(r#","max_ticks":600"#)], |world| {
+        (world.hit_points(foe), world.combat)
+    });
+    let row = &report.fights[0];
+    assert!(
+        matches!(row.result, FightResult::Won | FightResult::Ended),
+        "{row:?}"
+    );
+    assert!(row.ticks < 600, "{row:?}");
+    assert!(row.killed.is_empty());
+    assert_eq!(after, (Some(30), false), "the neutral was hit");
+}
+
+/// Addendum 1 test 3: a neutral that turns on the player is fought.
+#[test]
+fn a_neutral_that_attacks_the_player_is_fought() {
+    fn hook(world: &mut MapPreview, _tick: u64) {
+        let state = &mut world.host.world;
+        let foe = state.reference_for_id(campaign::FOE).unwrap();
+        let player = state.player;
+        if state.combat
+            && state.combat_state.player_turn
+            && let Some(object) = state.get_mut(foe)
+            && object.opponent != player
+        {
+            object.opponent = player;
+        }
+    }
+    let fixture = Fixture::new();
+    let mut replay = fixture.replay(2);
+    let world = replay.world().unwrap();
+    let foe = make_neutral(world, campaign::FOE);
+    script_combat(world, foe);
+    replay.fight_hook = Some(hook);
+    let report = finished(replay, &[fight("")]);
+    let row = &report.fights[0];
+    assert_eq!(row.result, FightResult::Won, "{row:?}");
+    assert_eq!(row.killed, [campaign::FOE]);
 }
 
 /// §5 test 5: a log without the command reports no row and prints as it

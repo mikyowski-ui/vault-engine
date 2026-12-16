@@ -25,7 +25,7 @@ use crate::{
     routing::{route_hexes, step},
     skills::{self, SetTimer, skill},
     ui::{automap::MOTION_SENSOR, reader::ReaderPhase},
-    world::{WorldObject, WorldTrace},
+    world::{WorldObject, WorldState, WorldTrace},
     worldmap,
 };
 use serde::{Deserialize, Serialize};
@@ -1117,7 +1117,10 @@ impl AutoplayAgent {
         let Some(target) = pick_target(host) else {
             if !self.turn.asked_end {
                 self.turn.asked_end = true;
-                self.say("Tactician", "Asking to end combat: no one left to fight");
+                self.say(
+                    "Tactician",
+                    "Asking to end combat: no hostile left to fight",
+                );
                 return Some(BotAction::EndCombat);
             }
             self.say("Tactician", "Ending the turn: no target");
@@ -2672,21 +2675,55 @@ fn attack_mode<A: WorldAssets>(host: &WorldHost<A>) -> (u8, Option<ObjectRef>) {
         .map_or((hit_mode::PUNCH, None), |item| (mode, Some(item)))
 }
 
-/// The combatant to go for: one fighting the player first, then the nearest
-/// on another team, by `raw.id` when they tie.
+/// Whether `critter` is hostile to the player (SPEC-021 §3.13, Revision 6):
+/// a living critter off the player's team whose opponent is on the player's
+/// team (it goes for the player or a teammate), or one on a team where an
+/// active combatant does. This is the combat AI's own reading turned round:
+/// a critter there fights whoever fights it or its team. A critter whose
+/// team cannot be read is never hostile (the brief's safe rule).
+pub fn hostile_to_player(world: &WorldState, critter: ObjectRef) -> bool {
+    let player = world.player;
+    let team = |critter: ObjectRef| world.critter_state(critter).map(|state| state.team);
+    let (Some(ours), Some(theirs)) = (team(player), team(critter)) else {
+        return false;
+    };
+    if critter == player || theirs == ours || world.is_dead(critter) {
+        return false;
+    }
+    let goes_for_us = |critter: ObjectRef| {
+        world
+            .get(critter)
+            .map(|object| object.opponent)
+            .filter(|opponent| *opponent != 0)
+            .is_some_and(|opponent| team(opponent) == Some(ours))
+    };
+    let combat = &world.combat_state;
+    goes_for_us(critter)
+        || combat
+            .list
+            .iter()
+            .take(combat.active)
+            .copied()
+            .any(|other| {
+                other != critter
+                    && !world.is_dead(other)
+                    && team(other) == Some(theirs)
+                    && goes_for_us(other)
+            })
+}
+
+/// The hostile combatant to go for: one fighting the player first, then the
+/// nearest, by `raw.id` when they tie. Neutrals in combat are left alone.
 fn pick_target<A: WorldAssets>(host: &WorldHost<A>) -> Option<ObjectRef> {
     let world = &host.world;
     let player = world.player;
-    let team = |critter: ObjectRef| world.critter_state(critter).map_or(0, |state| state.team);
     let combat = &world.combat_state;
     combat
         .list
         .iter()
         .take(combat.active)
         .copied()
-        .filter(|critter| {
-            *critter != player && !world.is_dead(*critter) && team(*critter) != team(player)
-        })
+        .filter(|critter| hostile_to_player(world, *critter))
         .min_by_key(|critter| {
             let object = world.get(*critter);
             (

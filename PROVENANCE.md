@@ -275,6 +275,14 @@ its played scenarios. The brief was checked before use: it holds no source path,
 | --- | --- | --- | --- |
 | SPEC-021 | 5 | Section 3.13: the replay's `bot` command `{"op": "fight"}`, its results, timed logs, checkpoint rows and the report's `fights` rows | D-51 to D-56 |
 
+Its addendum of the same day, "brief addendum 1: the fight command attacks only
+hostiles", came from a mod scenario where the bot killed a hostage once the hostiles
+were dead. It was checked the same way and is built into the same section.
+
+| Spec | Revision | What it records | Decisions |
+| --- | --- | --- | --- |
+| SPEC-021 | 6 | Section 3.13: the bot attacks only critters hostile to the player, asks to end combat when none is left, and `won` reads hostility the same way | D-57, D-58 (D-55's reading of a hostile replaced) |
+
 **Which text is canonical (owner instruction, 2026-12-01).** Since the Team A/B split
 ended on 2026-11-01, the specs in `specs/approved/` of this repository are the canonical
 ones. A research-vault revision no longer supersedes them by arriving: it replaces a

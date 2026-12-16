@@ -1,6 +1,6 @@
 # SPEC-021: Deterministic State Hash, Combat Sub-Hash, and Trace Oracles
 
-**Status:** approved by the Spec-Author sub-agent (Team A), 2026-10-27, under AGENTS.md "Spec Authoring (Team A)". Revision 4 (Team A, 2026-10-30), with a prose correction of the same day; Revision 5 (owner brief, implemented 2026-12-16); see "Revision history".
+**Status:** approved by the Spec-Author sub-agent (Team A), 2026-10-27, under AGENTS.md "Spec Authoring (Team A)". Revision 4 (Team A, 2026-10-30), with a prose correction of the same day; Revision 5 (owner brief, implemented 2026-12-16); Revision 6 (owner brief addendum, implemented 2026-12-16); see "Revision history".
 
 **Provenance.** Author: the Spec-Author sub-agent (Team A), 2026-10-27.
 Sources:
@@ -164,6 +164,13 @@ from the written files alone (section 7).
   agent's combat tactician until the fight ends and reports how it ended.
   Decisions D-51 to D-56. No stream format, magic, vector or golden changes, and a
   log without the command replays exactly as before.
+- **Revision 6 (2026-12-16).** From the owner's "brief addendum 1: the fight
+  command attacks only hostiles", checked before use as Revision 5's brief was.
+  During combat the agent attacks only critters hostile to the player, and asks
+  to end combat when none is left, even with neutrals still in the combat list;
+  `won` reads hostility the same way (section 3.13). Supersedes D-55's reading of
+  a hostile; adds D-57 and D-58. No stream format, magic, vector or golden
+  changes; a fight with no neutral in combat plays as before.
 
 ## Clean-Room Rules for Research Agents
 - Document ONLY binary layouts (byte offsets, endianness, data types), mathematical formulas, state transitions, and observable behavior.
@@ -1041,7 +1048,7 @@ Team A) does all of this: `[Must-match]`
 No existing golden is re-recorded. The magics, T1 to T12 and the vectors of
 sections 5.1 to 5.8 stay as they are.
 
-### 3.13 The Replay's `fight` Command (Revision 5)
+### 3.13 The Replay's `fight` Command (Revisions 5 and 6)
 
 A replay log is written before the run, so it cannot react to a fight. The
 `fight` command hands the fight to the autoplay agent's combat tactician, the
@@ -1063,11 +1070,24 @@ start. A game tick is one 16 ms frame. `[Must-match]`
 3. While combat runs, each frame first asks the agent for a decision and applies
    it, then runs, in the shell's order for a logged bot action. On the player's
    turns the agent chooses exactly as in an autoplay run: target, healing,
-   reloads, fists, ending turns, and asking to end combat when no one is left.
-   Non-player turns run as the frames run them.
+   reloads, fists, ending turns, and asking to end combat when no hostile is
+   left. Non-player turns run as the frames run them.
 4. It ends when combat ends (`won`: none of the fight's hostiles stands alive on
    the map; `ended`: otherwise, for example by a script), when the player dies
    (`died`), or after `max_ticks` ticks in all (`timeout`).
+
+**Hostile to the player (Revision 6).** `[Must-match]` A critter is hostile to
+the player when it is alive, is not the player, is on a team other than the
+player's, and either its opponent (the critter it fights, SPEC-009 §3.4's last
+attacker reference) is on the player's team, or another living active combatant
+on its own team has such an opponent (D-57). The agent's combat targets are the
+active combatants hostile to the player: one whose opponent is the player first,
+then the nearest, then the lower `raw.id`. With none, it asks to end combat; a
+neutral left in the combat list does not keep the fight going. A neutral that
+turns on the player or a teammate becomes hostile at once. A fight's hostiles,
+for `won`, are the active combatants seen hostile to the player at any frame
+while combat ran (D-58). `[Safe rule]` A critter, or a player, whose team cannot
+be read is not hostile. Outside combat the agent's exploration is unchanged.
 5. The next record applies after the command's last frame.
 
 **The agent.** A new agent for each command, seeded with 1 (D-52). It draws
@@ -2045,6 +2065,22 @@ Revision 5 adds these decisions.
 - **D-56 (implementing-side default).** `killed` counts critters, the player
   excepted, alive on the map at the start and dead at the end, whoever killed
   them. One removed from the map is not counted.
+
+Revision 6 adds these decisions. Its hostility reading replaces D-55's first
+sentence; D-55's reading of `won` stands.
+
+- **D-57 (owner instruction, with an implementing-side reading).** The owner's
+  addendum asks for targets hostile to the player by the rule the combat AI uses
+  to choose whom it attacks, and leaves the reading open (`[May-improve]`). The
+  engine has no table of teams hostile to one another: the combat AI's danger
+  search (SPEC-009 §3.5) goes for whoever fights it, fights a teammate, or is
+  fought by its team. Turned round, a critter is hostile when it, or a living
+  active combatant on its team, fights the player or one of the player's team.
+  A critter the player hit by accident is not hostile until it, or its team,
+  fights back.
+- **D-58 (implementing-side default).** `won`'s hostiles are gathered every frame
+  while combat runs, so one that turned hostile and then died or fled counts,
+  and a neutral never does.
 
 ## 7. Clean-Room Verification Checklist
 
