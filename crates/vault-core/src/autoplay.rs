@@ -179,6 +179,25 @@ pub enum BotAction {
     Equip {
         item: u32,
     },
+    /// A replay command, never an action the agent takes: hand the player's
+    /// turns to the combat tactician until the fight ends (owner brief
+    /// `engine-brief-replay-combat.md`). Only the replay runner carries it
+    /// out; the world refuses it.
+    Fight {
+        /// The most game ticks the command may run (6000 when absent).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_ticks: Option<u64>,
+        /// Ticks to wait for combat to start (300 when absent).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        wait_for_combat: Option<u64>,
+    },
+}
+
+impl BotAction {
+    /// [`Self::Fight`]'s `max_ticks` when the log gives none.
+    pub const FIGHT_MAX_TICKS: u64 = 6000;
+    /// [`Self::Fight`]'s `wait_for_combat` when the log gives none.
+    pub const FIGHT_WAIT_FOR_COMBAT: u64 = 300;
 }
 
 /// What became of an action.
@@ -2899,6 +2918,9 @@ impl<A: WorldAssets> WorldHost<A> {
     /// allow but which then fails comes back `Done`, as the interface's does:
     /// its AP are spent.
     pub fn execute_bot(&mut self, action: &BotAction) -> Result<BotOutcome, WorldError> {
+        if matches!(action, BotAction::Fight { .. }) {
+            return refused("only a replay carries out a fight");
+        }
         if matches!(
             action,
             BotAction::TravelTo { .. }

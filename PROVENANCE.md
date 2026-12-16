@@ -266,6 +266,15 @@ separate brief file. Its tests use synthetic sheets, programs and maps only.
 | SPEC-024a | 9 | Word `0x830B` `mod_character_editor(mode)`: modes, wait, refusals, result and determinism (section 7.6); the refused runs become `0x830C..=0x831F` and `0x8323..=0x83FF` | D-74 to D-79 |
 | SPEC-020 | 8 | Section 2.10.7: the shell opens the new game's editor screen over the world for the request | D-59 |
 
+Engine Wave 2B-5, of 2026-12-16, was built the same way, from the owner's brief "a
+replay command that lets the autoplay agent fight", drafted on the converter side for
+its played scenarios. The brief was checked before use: it holds no source path, no
+40-character hash and no code listing. Its tests use the synthetic campaign maps only.
+
+| Spec | Revision | What it records | Decisions |
+| --- | --- | --- | --- |
+| SPEC-021 | 5 | Section 3.13: the replay's `bot` command `{"op": "fight"}`, its results, timed logs, checkpoint rows and the report's `fights` rows | D-51 to D-56 |
+
 **Which text is canonical (owner instruction, 2026-12-01).** Since the Team A/B split
 ended on 2026-11-01, the specs in `specs/approved/` of this repository are the canonical
 ones. A research-vault revision no longer supersedes them by arriving: it replaces a

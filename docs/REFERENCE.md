@@ -3685,6 +3685,21 @@ interface uses (`crates/vault-core/src/host_player.rs`). It draws from its own
 random stream, never the world's, and each thing it does is a logged `bot` record,
 so a replay needs no bot.
 
+A written replay log can hand a fight to the bot with the `fight` command (SPEC-021
+section 3.13). It waits up to `wait_for_combat` ticks (default 300) for combat to
+start, then plays the player's turns with the bot's combat rules until combat ends,
+the player dies, or `max_ticks` (default 6000) run out:
+
+```json
+{"command_id":12,"kind":"bot","action":{"op":"fight","max_ticks":3000}}
+```
+
+The replay's JSON report then holds one row per `fight`, for example
+`"fights":[{"command_id":12,"result":"won","ticks":412,"rounds":3,"player_hp":21,"killed":[16]}]`.
+`result` is `won`, `ended`, `died`, `timeout` or `no_combat`. In a timed log, the
+`tick` records after a fight are played that much later, so the log can go on as
+written.
+
 ```sh
 # Headless: no window, GPU, audio or sleeping. Status 1 on a failure.
 vault-platform --autoplay-headless --corpus-dir DATA --preview-map maps/NAME.map \

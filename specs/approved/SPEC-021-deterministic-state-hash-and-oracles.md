@@ -1,6 +1,6 @@
 # SPEC-021: Deterministic State Hash, Combat Sub-Hash, and Trace Oracles
 
-**Status:** approved by the Spec-Author sub-agent (Team A), 2026-10-27, under AGENTS.md "Spec Authoring (Team A)". Revision 4 (Team A, 2026-10-30), with a prose correction of the same day; see "Revision history".
+**Status:** approved by the Spec-Author sub-agent (Team A), 2026-10-27, under AGENTS.md "Spec Authoring (Team A)". Revision 4 (Team A, 2026-10-30), with a prose correction of the same day; Revision 5 (owner brief, implemented 2026-12-16); see "Revision history".
 
 **Provenance.** Author: the Spec-Author sub-agent (Team A), 2026-10-27.
 Sources:
@@ -156,6 +156,14 @@ from the written files alone (section 7).
 - **Prose correction to revision 4 (2026-10-30).** Sections 3.11 and 5.10 now give
   the measured trip of scenario (b), 138 pixels, arriving at X 963, in place of
   160 (D-50). No rule, vector, log or golden changes.
+- **Revision 5 (2026-12-16).** Adds the replay's `fight` command (section 3.13),
+  from the owner's brief "a replay command that lets the autoplay agent fight",
+  written on the owner's side for the converter's played scenarios and checked
+  before use: it holds no source path, no 40-character hash and no code listing.
+  A `bot` record `{"op": "fight"}` hands the player's turns to the autoplay
+  agent's combat tactician until the fight ends and reports how it ended.
+  Decisions D-51 to D-56. No stream format, magic, vector or golden changes, and a
+  log without the command replays exactly as before.
 
 ## Clean-Room Rules for Research Agents
 - Document ONLY binary layouts (byte offsets, endianness, data types), mathematical formulas, state transitions, and observable behavior.
@@ -1032,6 +1040,55 @@ Team A) does all of this: `[Must-match]`
 
 No existing golden is re-recorded. The magics, T1 to T12 and the vectors of
 sections 5.1 to 5.8 stay as they are.
+
+### 3.13 The Replay's `fight` Command (Revision 5)
+
+A replay log is written before the run, so it cannot react to a fight. The
+`fight` command hands the fight to the autoplay agent's combat tactician, the
+part of the agent that plays combat in an autoplay run.
+
+**The record.** A `bot` record whose action is `{"op": "fight"}`, with two
+optional fields: `max_ticks` (default 6000), the most game ticks the command
+may run, and `wait_for_combat` (default 300), the ticks it waits for combat to
+start. A game tick is one 16 ms frame. `[Must-match]`
+
+**What it does.** `[Must-match]`
+
+1. With no map loaded, or on the world map or a town map, it ends at once with
+   `no_combat`, running no frame.
+2. While combat is not running, it only runs frames. A dialogue, barter screen,
+   reader or other modal screen open at the start is waited out within the same
+   budget. Combat not running after `wait_for_combat` ticks ends it with
+   `no_combat`.
+3. While combat runs, each frame first asks the agent for a decision and applies
+   it, then runs, in the shell's order for a logged bot action. On the player's
+   turns the agent chooses exactly as in an autoplay run: target, healing,
+   reloads, fists, ending turns, and asking to end combat when no one is left.
+   Non-player turns run as the frames run them.
+4. It ends when combat ends (`won`: none of the fight's hostiles stands alive on
+   the map; `ended`: otherwise, for example by a script), when the player dies
+   (`died`), or after `max_ticks` ticks in all (`timeout`).
+5. The next record applies after the command's last frame.
+
+**The agent.** A new agent for each command, seeded with 1 (D-52). It draws
+from its own stream and never from the world's. `[Must-match]`
+
+**Timed logs.** The fight's frames run past the frame times of the log's later
+`tick` records. Each later `tick` is applied that many milliseconds later
+(D-53). The fight's frames write no checkpoint row: the stream keeps one row
+per logged `tick`, and the next row covers the fight's end. In a log without
+a leading `surface` record nothing changes: each record already has its own
+frame. `[Must-match]`
+
+**The report.** The replay's JSON report gains `fights`, one row per command in
+log order: `command_id`, `result` (`won`, `ended`, `died`, `timeout`,
+`no_combat`), `ticks`, `rounds` (round numbers seen while combat ran),
+`player_hp` at the end, and `killed`, the `raw.id`s of the critters alive at
+the start and dead at the end, in increasing order. A log without the command
+prints no `fights` key, so its output is unchanged. `[Must-match]`
+
+**Outside a replay.** The world refuses the action, as it refuses a screen
+action it cannot carry out. The agent never chooses it. `[Safe rule]`
 
 ## 4. Required Tests
 
@@ -1967,6 +2024,27 @@ Revision 4's prose correction adds this decision.
   the arrival as X 983. The note was in those two sections, and the arrival is
   X 963: 825 + 138 = 963, and `rev3/scenario-world-travel.final.tsv` holds 963. The
   text follows that golden.
+
+Revision 5 adds these decisions.
+
+- **D-51 (owner instruction).** Played combat in a replay goes through the
+  autoplay agent's own tactician, not through planned attack records; the
+  command and its report are as the owner's brief gives them (section 3.13).
+- **D-52 (implementing-side default).** Each command's agent is a new one,
+  seeded with 1. The brief does not say which seed; a fixed one keeps a log
+  self-contained, and the world's seed still decides every roll.
+- **D-53 (implementing-side default).** In a timed log, every `tick` after a
+  fight is moved on by the fight's time. The brief says the next command starts
+  on the tick after the fight ends; a scenario writer cannot know how long a
+  fight takes, so the log's later frame times are read as relative to it.
+- **D-54 (implementing-side default).** The fight's frames write no checkpoint
+  row. Rows stay one per logged `tick`, so a stream lines up with its log.
+- **D-55 (implementing-side default).** A hostile is a critter on a team other
+  than the player's that took part in this fight's combat. `won` means none of
+  them is alive on the map when combat ends; one that fled leaves `ended`.
+- **D-56 (implementing-side default).** `killed` counts critters, the player
+  excepted, alive on the map at the start and dead at the end, whoever killed
+  them. One removed from the map is not counted.
 
 ## 7. Clean-Room Verification Checklist
 

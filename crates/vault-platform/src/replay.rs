@@ -43,6 +43,7 @@ use sha2::{Digest, Sha256};
 use std::{io::BufRead, path::PathBuf};
 use vault_core::{
     CommandId,
+    autoplay::BotAction,
     checkpoints::{CheckpointFailure, CheckpointStream, ExpectedStream},
     host_save::SaveInfo,
     movie::MoviePolicy,
@@ -165,6 +166,10 @@ pub struct ReplayReport {
     pub elapsed_ms: u64,
     /// SHA-256 of the final state, lowercase hexadecimal.
     pub state_sha256: String,
+    /// One row per `fight` command, in log order; left out of the JSON
+    /// when the log has none, so other replays print what they did.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fights: Vec<FightReport>,
 }
 
 /// SPEC-021 §3.10 what a replay does with its checkpoint stream. Without
@@ -219,6 +224,16 @@ pub struct Replay {
     /// Alt is held, as the log says.
     alt: bool,
     checkpoints: Option<Checkpoints>,
+    /// What every timed `tick` record after a `fight` command is moved on
+    /// by: the milliseconds the fights' own frames took.
+    shift: u64,
+    /// A `fight` command's frames are running: they write no checkpoint row.
+    in_fight: bool,
+    /// The rows of the `fight` commands so far.
+    fights: Vec<FightReport>,
+    /// Run after each of a fight's frames, with the frame's number.
+    #[cfg(test)]
+    fight_hook: Option<fn(&mut MapPreview, u64)>,
     /// The `state_hash` at the start of each step's presentation (T15).
     #[cfg(test)]
     presented: Vec<u64>,
@@ -269,6 +284,11 @@ impl Replay {
             timed: None,
             repeat: KeyRepeat::default(),
             checkpoints,
+            shift: 0,
+            in_fight: false,
+            fights: Vec::new(),
+            #[cfg(test)]
+            fight_hook: None,
             #[cfg(test)]
             presented: Vec::new(),
         };
@@ -388,12 +408,12 @@ impl Replay {
                 self.frame(self.now + FRAME_MS, false)?;
             }
             if let InputCommand::Tick { now_ms } = logged.command
-                && now_ms < self.now
+                && now_ms + self.shift < self.now
             {
                 return Err(format!(
                     "replay line {}: tick at {now_ms} ms is before the last frame at {} ms",
                     number + 1,
-                    self.now
+                    self.now - self.shift
                 )
                 .into());
             }
@@ -485,7 +505,7 @@ impl Replay {
                         KeyPress::Ignored => {}
                     }
                 }
-                if !self.stopped {
+                if !self.stopped && !self.in_fight {
                     // The tick being applied counts: it opened this row.
                     self.checkpoint(self.commands + 1)?;
                 }
@@ -622,7 +642,7 @@ impl Replay {
                     self.press_key(key, self.session.escape_exits())?;
                 }
             }
-            InputCommand::Tick { now_ms } => self.frame(now_ms, timed)?,
+            InputCommand::Tick { now_ms } => self.frame(now_ms + self.shift, timed)?,
             InputCommand::Surface { width, height } => {
                 self.surface = [width, height];
                 // The desktop opening its window again composes the frame
@@ -742,6 +762,16 @@ impl Replay {
                     }
                 }
             }
+            InputCommand::Bot {
+                action:
+                    BotAction::Fight {
+                        max_ticks,
+                        wait_for_combat,
+                    },
+            } => self.fight(
+                max_ticks.unwrap_or(BotAction::FIGHT_MAX_TICKS),
+                wait_for_combat.unwrap_or(BotAction::FIGHT_WAIT_FOR_COMBAT),
+            )?,
             InputCommand::Bot { action } => {
                 if let Some(world) = interactive_world(&mut self.session) {
                     // A refusal is part of the run: the world stands as it did.
@@ -853,6 +883,7 @@ impl Replay {
             commands: self.commands,
             elapsed_ms: self.now,
             state_sha256,
+            fights: self.fights,
         })
     }
 }
@@ -908,6 +939,16 @@ impl Drop for OutsideSimulation {
         OUTSIDE_SIMULATION.set(false);
     }
 }
+
+#[path = "replay_fight.rs"]
+mod fight;
+pub use fight::FightReport;
+#[cfg(test)]
+use fight::FightResult;
+
+#[cfg(test)]
+#[path = "replay_fight_tests.rs"]
+mod fight_tests;
 
 #[cfg(test)]
 #[path = "replay_checkpoint_tests.rs"]
