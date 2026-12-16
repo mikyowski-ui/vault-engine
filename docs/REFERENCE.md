@@ -4220,6 +4220,7 @@ words by mnemonic in a program with manifest scripting on.
 | `0x8308` | `mod_set_hook_return` | value, index | none | Sets that return, by the point's type. A value that cannot convert leaves it |
 | `0x8309` | `mod_game_mode` | none | I | `get_game_mode`'s bits |
 | `0x830A` | `mod_art_fid` | row, category | I | The canonical art identifier of that row of that art category's resolved list, plain below row 4096 and extended above, or -1 for a row that cannot be addressed |
+| `0x830B` | `mod_character_editor` | mode | I | Opens the character editor over the game: mode 0 on the player's own sheet (as the new game's Modify), mode 1 on a blank sheet with 5 points (as Create). The program waits; 1 is pushed after Done (the sheet becomes the player's) and 0 after Cancel or Esc. -1 at once for another mode, in a hook member or setup, with another modal screen open, or in combat |
 | `0x8320` | `mod_reader_open` | object, id | I | Opens the reader `id` (a `[[readers]]` row); the program waits, and the reader's result is pushed when it closes. -1 at once when the id is not registered, in a hook member or setup, or with another modal screen open |
 | `0x8321` | `mod_reader_last` | none | S | The id of the last entry acted on in the most recent reader, or `""` |
 | `0x8322` | `mod_reader_exists` | id | I | 1 when an enabled layer registers `id`, else 0 |

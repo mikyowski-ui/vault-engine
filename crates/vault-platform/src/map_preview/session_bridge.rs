@@ -314,6 +314,7 @@ impl MapPreview {
         if self.host.world.dialogue.open
             || !matches!(self.screen, Screen::Map)
             || self.reader_open()
+            || self.script_editor_open()
         {
             return None;
         }

@@ -85,6 +85,8 @@ impl MapPreview {
     pub fn bot_view(&self) -> BotView {
         let screen = match &self.screen {
             _ if self.reader_open() => BotScreen::Reader,
+            // A script's character editor: Esc (`CloseScreen`) cancels it.
+            _ if self.script_editor_open() => BotScreen::Other,
             Screen::Map => BotScreen::Map,
             Screen::World(_) | Screen::World2(_) => BotScreen::WorldMap,
             Screen::Town(_) | Screen::Town2(_) => BotScreen::TownMap,
@@ -98,7 +100,7 @@ impl MapPreview {
         // Keys reach an open reader before a dialog box, so a dialog box
         // behind a reader is not in front: `DismissDialog`'s Enter would
         // choose in the reader (or roll its lock's skill check).
-        let dialog = self.dialog.is_some() && !self.reader_open();
+        let dialog = self.dialog.is_some() && !self.reader_open() && !self.script_editor_open();
         BotView {
             screen,
             input_open: !dialog && !self.fade_blocks() && !self.bar_blocks(),

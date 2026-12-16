@@ -29,6 +29,7 @@ mod host_animation;
 pub mod host_choreography;
 mod host_combat;
 mod host_drugs;
+pub mod host_editor;
 mod host_fallout2;
 pub mod host_fallout2_party;
 mod host_fallout2_words;
@@ -161,6 +162,8 @@ pub(crate) use vault_fixtures::state as fixture_state;
 pub(crate) use vault_fixtures::vm as fixture_vm;
 #[cfg(test)]
 pub(crate) use vault_fixtures::world as fixture_world;
+#[cfg(test)]
+mod editor_word_tests;
 #[cfg(test)]
 mod extended_art_tests;
 #[cfg(test)]

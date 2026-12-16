@@ -1,6 +1,6 @@
 # SPEC-020: Unified Session Runtime and Core UI Authority
 
-**Status:** approved by the owner, 2026-10-27. Revision 1, 2026-10-27, by the coordinator at the owner's request: module paths replace file paths, two module references in the draft are corrected, and tags and a Decisions section are added. Revision 2 (Team A, 2026-11-01), on the owner's brief of the same day, adds rule 5 of section 2.1 and the gallery note in section 3. Revision 3 (Team A, 2026-11-01), on the owner's brief of the same day, adds Phase L1: sections 2.4 to 2.6. Revision 4 (Team A, 2026-11-01) adds the preset toggle, Setup and the `Hotkey hints` launcher row. Revision 5 (2026-11-01), by the implementing side as an owner instruction, on the owner's brief for Phase B, adds sections 2.7 and 2.8 and records Wave 1 to Wave 3's profiles, launcher and storage rules. See "Provenance of Revision 5". Revision 6 (2026-11-24), by the implementing side as an owner decision, on the owner's brief `docs/camera-follow-toggle.md`, adds the `Home: Center view` hint to section 2.6 and section 2.9, the camera follow controls. See "Provenance of Revision 6". Revision 7 (2026-12-01), by the implementing side as an owner decision, on the owner's brief `docs/terminal-and-note-modal.md`, adds the document and terminal reader to section 2.1's authority (rule 6) and section 2.10. See "Provenance of Revision 7".
+**Status:** approved by the owner, 2026-10-27. Revision 1, 2026-10-27, by the coordinator at the owner's request: module paths replace file paths, two module references in the draft are corrected, and tags and a Decisions section are added. Revision 2 (Team A, 2026-11-01), on the owner's brief of the same day, adds rule 5 of section 2.1 and the gallery note in section 3. Revision 3 (Team A, 2026-11-01), on the owner's brief of the same day, adds Phase L1: sections 2.4 to 2.6. Revision 4 (Team A, 2026-11-01) adds the preset toggle, Setup and the `Hotkey hints` launcher row. Revision 5 (2026-11-01), by the implementing side as an owner instruction, on the owner's brief for Phase B, adds sections 2.7 and 2.8 and records Wave 1 to Wave 3's profiles, launcher and storage rules. See "Provenance of Revision 5". Revision 6 (2026-11-24), by the implementing side as an owner decision, on the owner's brief `docs/camera-follow-toggle.md`, adds the `Home: Center view` hint to section 2.6 and section 2.9, the camera follow controls. See "Provenance of Revision 6". Revision 7 (2026-12-01), by the implementing side as an owner decision, on the owner's brief `docs/terminal-and-note-modal.md`, adds the document and terminal reader to section 2.1's authority (rule 6) and section 2.10. See "Provenance of Revision 7". Revision 8 (2026-12-15), by the implementing side as an owner instruction, adds section 2.10.7, the character editor a script opens (SPEC-024a Revision 9).
 
 **Provenance:** drafted by the project owner on 2026-10-27 as the contract for Wave 1. Revised the same day by the coordinator. Source categories:
 
@@ -284,6 +284,17 @@ The reader is UI state: never saved, outside `state_hash`, `combat_hash`, the ch
 
 13. **Autoplay agent (added 2026-12-03, owner instruction).** While a reader is open the autoplay agent sees the reader as the screen in front, with input open, and never sees a dialog box behind it. On first seeing an opening, the object that opened the reader counts as used. If its first action falls on a terminal menu, the agent chooses one shown entry, drawn from its own seeded stream and pressed as that entry's number key; it never draws from the world's generator. After that, and on a document or a lock, password or locked-out screen, it only presses Esc until the reader closes: it never types, never takes a copy and never uses the skill, so the lock's check is never rolled. Esc goes out as the reader changes for 16 actions, then once every 8 decisions. Every action is an ordinary logged `bot` record, and a session without readers decides exactly as before. This replaces the last clause of item 8 ("the autoplay agent sees input as closed"). `[Safe rule]`
 
+#### 2.10.7 The character editor a script opens (Revision 8)
+
+SPEC-024a section 7.6's `mod_character_editor` opens SPEC-014 sections 3.8 to 3.11's creation-mode editor over the world. The host holds the request and the waiting program (`WorldHost::character_editor`), and gives the editor to open (`WorldHost::character_editor_start`); the shell runs the new game's editor screen on it and hands the result to `WorldHost::close_character_editor`. Owner instruction of 2026-12-15.
+
+1. **Opening.** On the first frame that sees a request after the world step, the shell opens the editor screen. A request that goes away without the shell (a load, a map teardown) closes the screen on the next frame. `[Must-match]`
+2. **Frame.** The editor is a full-screen modal window over the 640 by 480 interface frame, drawn in place of whatever screen is in front, exactly as the new game draws it, and framed by the bezel in the enhanced unlocked view as a reader is. `[Must-match]`
+3. **Input.** Every key goes to the editor before the reader, the movie, the dialog box, the debugger and the game's hotkeys, as the new game's editor takes it. A left press presses its buttons and a release over a pressed button acts; a right press and its release are swallowed (as G-31 on the new game's editor). The held step buttons repeat as there. `[Must-match]`
+4. **Modality.** While it is open the world does not step, there is no map hover, the cursor is the arrow, and the autoplay agent sees a screen to close: its `CloseScreen` sends Esc, which cancels. `[Must-match]`
+5. **Result.** Done gives the finished sheet to the host and Cancel gives nothing; the screen closes at once. `[Must-match]`
+6. **Sound.** The editor's own interface sounds play through the existing effect path. `[Safe rule]`
+
 ## 3. Verification Criteria
 
 1. `cargo test --workspace` passes with zero regressions, including `vault_core::ui::tests` and `vault_platform::map_preview::interface_tests`. `[Must-match]`
@@ -381,6 +392,12 @@ The implementing side wrote these, as an owner decision of 2026-11-24, on the ow
 | D-47 | Alt+C toggles `off` and `smooth` under the Enhanced preset, and is logged as an `enhanced` record | Owner instruction (brief's question 6) | One key away from the old behavior. Alt+C was free under Enhanced, and Vanilla keeps C for the game |
 | D-48 | The margin rows step through 0, 48, 96, 144 and 192 | Implementing-side default | Half and whole steps of the default, up to twice it. Other values stay reachable in the file |
 | D-49 | The brief's `camera` record, F9 place-camera action, `--replay-frames` and `--replay-frame-every` are deferred | Owner instruction | The owner's scope for this revision |
+
+### Script editor decision (Revision 8)
+
+| ID | Decision | Class | Why |
+| --- | --- | --- | --- |
+| D-59 | A script's character editor is held by the shell beside the screen in front, as the reader is drawn over it, rather than as a screen of its own; the new game's editor screen is reused unchanged | Implementing-side default, on the owner's instruction of 2026-12-15 | One editor screen for both paths; modal over every screen as the reader is |
 
 ### Reader decisions (Revision 7)
 

@@ -2497,6 +2497,7 @@ dependencies = [
  "vault-formats",
  "vault-guidance",
  "vault-render",
+ "vault-vm",
  "winit",
 ]
 

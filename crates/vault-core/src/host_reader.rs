@@ -82,6 +82,7 @@ impl<A: WorldAssets> WorldHost<A> {
             );
         }
         if self.reader.open.is_some()
+            || self.character_editor.is_some()
             || self.sfall_open_message_box().is_some()
             || self.world.dialogue.open
         {

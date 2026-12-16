@@ -831,7 +831,7 @@ fn the_step_budget_scales_with_the_code_between_its_limits() {
 }
 
 /// SPEC-024a Revision 7: the reader words `0x8320..=0x8322` load only with
-/// manifest scripting on; `0x830B..=0x831F` and `0x8323..=0x83FF` stay
+/// manifest scripting on; `0x830C..=0x831F` and `0x8323..=0x83FF` stay
 /// refused at load in every session; and their rows follow `mod-words.tsv`.
 #[test]
 fn spec024a_reader_words_load_only_with_manifest_scripting() {
@@ -853,14 +853,32 @@ fn spec024a_reader_words_load_only_with_manifest_scripting() {
             assert!(load(word, &on), "{word:#06x} with mods");
             assert!(!load(word, set), "{word:#06x} without mods");
         }
-        for word in [0x830b, 0x8310, 0x831f, 0x8323, 0x8330, 0x83ff] {
+        for word in [0x830c, 0x8310, 0x831f, 0x8323, 0x8330, 0x83ff] {
             assert!(!load(word, &on), "{word:#06x} is refused");
         }
     }
     let defined: Vec<u16> = MOD_WORDS.iter().collect();
-    assert_eq!(defined.len(), 14);
-    assert_eq!(defined[10..], [0x830a, 0x8320, 0x8321, 0x8322]);
-    assert!(!MOD_WORDS.contains(&0x830b) && !MOD_WORDS.contains(&0x8323));
+    assert_eq!(defined.len(), 15);
+    assert_eq!(defined[10..], [0x830a, 0x830b, 0x8320, 0x8321, 0x8322]);
+    assert!(!MOD_WORDS.contains(&0x830c) && !MOD_WORDS.contains(&0x8323));
+    // Revision 9: `mod_character_editor(mode)` pushes an int.
+    let editor = mod_row(0x830b).unwrap();
+    assert_eq!(
+        (
+            editor.name,
+            editor.pops,
+            editor.push,
+            editor.args,
+            editor.ret
+        ),
+        (
+            "mod_character_editor",
+            Some(1),
+            true,
+            &[Class::I][..],
+            Some(Class::I)
+        )
+    );
     // The rows: operand classes in call order, pops, the push and its class.
     let open = mod_row(0x8320).unwrap();
     assert_eq!(

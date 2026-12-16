@@ -1,6 +1,6 @@
 # SPEC-024a: Engine Hooks and Mod Scripts
 
-**Status:** approved by the Spec-Author sub-agent (Team A), 2026-10-31, under AGENTS.md "Spec Authoring (Team A)". Revisions 2 and 3 (Team A, 2026-10-31), Revision 4 (2026-11-01, by the implementing side as an owner instruction), Revision 5 (2026-11-27, by the implementing side as owner decisions), Revision 6 (2026-12-01, by the implementing side on the owner brief `docs/manifest-script-dialogue-msg.md`), Revision 7 (2026-12-01, by the implementing side on the owner brief `docs/terminal-and-note-modal.md`), and Revision 8 (2026-12-03, by the implementing side on the owner's brief of that date for registered talking heads with fidget counts); see "Revision history".
+**Status:** approved by the Spec-Author sub-agent (Team A), 2026-10-31, under AGENTS.md "Spec Authoring (Team A)". Revisions 2 and 3 (Team A, 2026-10-31), Revision 4 (2026-11-01, by the implementing side as an owner instruction), Revision 5 (2026-11-27, by the implementing side as owner decisions), Revision 6 (2026-12-01, by the implementing side on the owner brief `docs/manifest-script-dialogue-msg.md`), Revision 7 (2026-12-01, by the implementing side on the owner brief `docs/terminal-and-note-modal.md`), Revision 8 (2026-12-03, by the implementing side on the owner's brief of that date for registered talking heads with fidget counts), and Revision 9 (2026-12-15, by the implementing side as an owner instruction: a word that opens the character editor); see "Revision history".
 
 **Provenance.** Author: the Spec-Author sub-agent (Team A), 2026-10-31. Sources:
 
@@ -20,6 +20,8 @@ No decompilation, disassembly, re-implementation source, game asset, research-va
 **Provenance of Revision 5.** Owner decisions of 2026-11-27 on the owner brief `docs/extended-art-namespaces.md` (extended art addressing and additive art and prototype rows), written by the implementing side; the owner ended the Team A/B split on 2026-11-01. Sources: that brief, this spec, SPEC-007, SPEC-017, and the engine this side builds. No decompilation, disassembly, re-implementation source or game asset was used.
 
 **Provenance of Revision 7.** Owner decisions of 2026-12-01 on the owner brief `docs/terminal-and-note-modal.md` (a data-driven document and terminal reader), with every recommended answer of its section 8 taken, written by the implementing side; the owner ended the Team A/B split on 2026-11-01. Sources: that brief, this spec, SPEC-002, SPEC-005, SPEC-006, SPEC-008, SPEC-013, SPEC-014, SPEC-018, SPEC-020, SPEC-024b, and the engine this side builds. No decompilation, disassembly, re-implementation source or game asset was used.
+
+**Provenance of Revision 9.** Owner instruction of 2026-12-15, given in the engine chat on the converter's beta plan (its work list item 2): a script word that opens the character editor as a modal screen (name, S.P.E.C.I.A.L., tag skills, traits), the calling program waiting until it closes as it does for `mod_reader_open`. There is no separate brief file. Written by the implementing side; the owner ended the Team A/B split on 2026-11-01. Sources: that instruction, this spec (Revision 7's reader word as the model), SPEC-014 sections 3.8 to 3.11 (the creation-mode editor), SPEC-020 section 2.10, SPEC-024b section 4.11 and the engine this side builds. No decompilation, disassembly, re-implementation source or game asset was used.
 
 **Provenance of Revision 8.** Owner instruction of 2026-12-03 (the brief of 2026-12-03), given in the orchestration prompt of Engine Wave 2B-2c with no separate brief file: optional fidget counts on a registered `[[art]]` row of category `heads`, answering SPEC-010 Decision D-29. Written by the implementing side; the owner ended the Team A/B split on 2026-11-01. Sources: that brief, this spec, SPEC-006 section 3.11 (the head list's count columns, the packed head identifier, the fidget file names and the fidget draw), SPEC-010 section 6.13 and its Decision D-29, and the engine this side builds. No decompilation, disassembly, re-implementation source or game asset was used.
 
@@ -63,6 +65,12 @@ No decompilation, disassembly, re-implementation source, game asset, research-va
   - **Section 2.4.** An `[[art]]` row of category `heads` may carry `good_fidgets`, `neutral_fidgets` and `bad_fidgets`, each 0 to 15 and 0 when absent; a registered head with a count above 0 draws and names its fidgets exactly as a listed head does (Decisions D-70 to D-73).
   - **New section 9.8 and section 10 item 18.** Vectors F1 to F12.
   - **Unchanged.** Every hook, word, chain rule and earlier vector. A manifest without the three keys parses to the same rows and is written back with the same bytes, and its registered head behaves as Revision 7 says, with the same single diagnostic.
+
+- **Revision 9 (2026-12-15, the implementing side).** Owner instruction: a word that opens the character editor from a script.
+  - **Sections 7.1 and 7.3, and `mod-words.tsv`.** Word `0x830B` `mod_character_editor`, dispatch index 779, in the set only with manifest scripting on. The words refused at load are now `0x830C..=0x831F` and `0x8323..=0x83FF`, and the refused example word of the load-time vectors moves from `0x830B` to `0x830C`.
+  - **New section 7.6.** The editor's opening, refusals, result and determinism (Decisions D-74 to D-79).
+  - **Section 10 item 19.** Its required tests.
+  - **Unchanged.** Every hook, chain rule, earlier word and vector, manifest grammar and saved or hashed value. A session that never calls the word behaves exactly as before.
 
 ## Clean-Room Rules for Spec Authors
 
@@ -622,10 +630,10 @@ So two runs of one log, with the same layers, give identical checkpoint streams 
 | `0x8300..=0x83FF` | **This spec** | New |
 | `0x8400` and up | None | Bits 10 to 14 set: refused at load unless a slot-1 push (SPEC-004 section 2.5), unchanged |
 
-It collides with neither spec: SPEC-017 stops at `0x82FF`, and `sfall-opcodes.tsv` stops at `0x8281`. The words dispatch on the low ten bits, as SPEC-004 section 3.8 requires, as indices 768 to 778 and 800 to 802.
+It collides with neither spec: SPEC-017 stops at `0x82FF`, and `sfall-opcodes.tsv` stops at `0x8281`. The words dispatch on the low ten bits, as SPEC-004 section 3.8 requires, as indices 768 to 779 and 800 to 802.
 
-- `0x8300..=0x830A` and (Revision 7) `0x8320..=0x8322` are in the set only with manifest scripting on, under either profile and with sfall mode on or off. Otherwise a program containing one is refused at load, as today. A layer with only section 2.4's rows is not scripted, so these words are not in its set. `[Must-match]`
-- `0x830B..=0x831F` and `0x8323..=0x83FF` are refused at load in every session. A script using a word this engine does not have takes the mod-script check's refused path, rather than failing partway through. `[Safe rule]`
+- `0x8300..=0x830A`, (Revision 9) `0x830B` and (Revision 7) `0x8320..=0x8322` are in the set only with manifest scripting on, under either profile and with sfall mode on or off. Otherwise a program containing one is refused at load, as today. A layer with only section 2.4's rows is not scripted, so these words are not in its set. `[Must-match]`
+- `0x830C..=0x831F` and `0x8323..=0x83FF` are refused at load in every session (`0x830B..=0x831F` before Revision 9). A script using a word this engine does not have takes the mod-script check's refused path, rather than failing partway through. `[Safe rule]`
 - `opcode_exists` gives 0 for these words, because it reports P1 rows of SPEC-024b only. `[Safe rule]`
 - `engine_api_version` (`0x8200`) stays as it is. This range has its own version. `[Safe rule]`
 
@@ -652,6 +660,7 @@ Numbers, pop order, and pushes are `[Must-match]`. Pop order is first popped to 
 | `0x8308` | `mod_set_hook_return` | value A, index I | none | Sets return `index`, converted by the point's return type. Ignored out of range or outside a chain |
 | `0x8309` | `mod_game_mode` | none | I | The bit set of SPEC-024b section 4.4 |
 | `0x830A` | `mod_art_fid` | row I, category I | I | Revision 5. The canonical art identifier (SPEC-007 section 2.1.1 item 5) of row `row` of art category `category`'s resolved list: the plain identifier below 4096, the extended one above. -1 when no identifier addresses the row: a category outside 0 to 10, a negative row, a `critters` or `heads` row above 4095, or a row at or past the resolved list's end |
+| `0x830B` | `mod_character_editor` | mode I | I | Revision 9. Opens the character editor over the world as a modal screen, on the player's sheet (mode 0) or on a blank sheet (mode 1); the program waits at the next instruction and gets 1 when the player leaves with Done and 0 with Cancel (section 7.6). -1 at once, with one diagnostic, when it cannot open, and for a failed operand |
 | `0x8320` | `mod_reader_open` | object O, id S | I | Revision 7. Opens reader `id` (section 2.6) as a modal screen on object O (null allowed); the program waits at the next instruction and gets the reader's result when it closes (section 2.6.5). -1 at once, with one diagnostic, when it cannot open, and for a failed operand |
 | `0x8321` | `mod_reader_last` | none | S | Revision 7. The id of the last entry acted on in the most recent reader to close, or `""` |
 | `0x8322` | `mod_reader_exists` | id S | I | Revision 7. 1 when an enabled layer registers reader `id` (exact bytes), else 0 |
@@ -685,6 +694,19 @@ All of this section is `[Safe rule]`.
 - Each line also goes to the debug log, under the target `vault_debug`, like a diagnostic.
 - The F9 overlay shows it on a read-only **Mod log** page, between Camera and Renderer. The page appears only with manifest scripting on. Like the Renderer page, it passes every key but F8 and F9 to the world.
 - The word draws nothing in a step's world, is never saved, and is outside every hash. It may be called from any phase a script runs in.
+
+### 7.6 The character editor word (Revision 9)
+
+`mod_character_editor(mode)` lets a script run character creation in the middle of a game, for example from the opening quest of a converted campaign that starts without the new-game screens. `[Must-match]` unless tagged otherwise.
+
+1. **Modes.** 0 opens SPEC-014 sections 3.8 to 3.11's creation-mode editor on a copy of the player's sheet, with that sheet's own unspent character points and its empty tag slots, as the new game's Modify opens a premade. 1 opens it on the blank sheet with 5 character points, 3 tag picks and no traits, as the new game's Create does. Any other mode gives -1 with one diagnostic naming the value (Decisions D-74 and D-75).
+2. **Opening.** The calling program waits at the next instruction and the world does not advance, as for `mod_reader_open` (section 2.6, item 3): the same wait, the same release, and a hook member is resumed as a closed message box resumes it. The shell shows the editor on the first frame composed after the step that called the word (SPEC-020 section 2.10.7).
+3. **Refusals.** -1 at once, with no screen and one diagnostic beginning `mod_character_editor:`, when: the mode is not 0 or 1; it is called in a hook member or in session setup; another modal screen is open (an editor, a reader, a message box or a game dialogue); combat is running; or the player has no sheet. A failed operand also gives -1 (section 7.2, as Decision D-67 for the reader). While an editor is open, `mod_reader_open` refuses too (Decision D-76).
+4. **Done.** The editor's own Done validation applies (SPEC-014 section 3.9): unspent points, unpicked tags or a statistic above 10 keep it open with the refusal box. On Done the finished sheet replaces the player's, as the editor's exit commit leaves it (recomputed, healed to its maximum, the level-up flag cleared); the player's hit points follow the sheet; when the sex changed, SPEC-024c section 3.8's start model is applied (it does nothing without sfall's start models); and the program gets 1 (Decision D-77).
+5. **Cancel.** Cancel, or Esc, leaves the player's sheet untouched, and the program gets 0.
+6. **What it never does.** The options dialog's SAVE, LOAD and PRINT TO FILE do nothing, and the quit confirmation is not offered, so a script's editor writes no file and cannot leave the game. `[Safe rule]` (Decision D-78.)
+7. **Teardown.** A map teardown, a load and a new game drop an open editor with no result, as they drop a reader (Decision D-68); the shell closes its screen on the next frame. `[Safe rule]`
+8. **Determinism.** The open editor is UI state: never saved, outside `state_hash`, `combat_hash` and the checkpoint stream, and it draws nothing from any generator. Its input comes from the logged key and pointer records, so a replay gives the same screens and the same sheet with no new record kind. The sheet written on Done is the player's ordinary sheet, saved and hashed as any change to it is. A session that never calls the word is unchanged (Decision D-79).
 
 ## 8. Out of Scope in Revision 1
 
@@ -956,6 +978,7 @@ All synthetic. Each manifest is `name = "a"` followed by one `[[art]]` row; the 
 15. With sfall mode off, Esc stops a rest at once with no `HOOK_RESTTIMER` member, and at the next step with one. Under `fallout1`, a row on `HOOK_CARTRAVEL` or `HOOK_ENCOUNTER` runs nothing.
 16. Revision 5: vectors W23 to W27; every refusal of section 2.4; a registered art row and prototype resolving from the layer, through a map, a slot save and a load of a load with the identifier kept bit for bit; the same save in a session without the layer; and a session with none of section 2.4's rows unchanged.
 17. Revision 7: vectors R1 to R14; the three words through synthetic programs, including -1 from session setup, from a hook member, with another modal open and for a failed operand, and `mod_reader_exists` 1 and 0; the load-time vectors of both refused runs; every refusal of section 2.6.3; a slot image that is the same after using a reader and differs only through the named global after a `set_gvar`; and a session without readers that hashes as before.
+19. Revision 9: `mod_character_editor` through synthetic programs: the wait and the result 1 after Done with the sheet written back, and 0 after Cancel with the sheet and the state hash unchanged; each mode's starting sheet, points and picks; -1 with one diagnostic for a bad mode, a failed operand, an open dialogue, running combat, an editor already open, session setup and a hook member; a reader refused while an editor is open; the word refused at load without manifest scripting. On the shell: the editor opening on the next frame, the world holding while it is open, keys, presses and releases reaching it, Done and Esc, the autoplay agent's Esc cancelling it, and the screen closing when its request goes.
 18. Revision 8: vectors F1 to F12; a manifest of section 2.4's rows without the keys written back with unchanged bytes; counts reaching the head for folder and in-memory layers in either layer order; the export carrying non-zero counts and leaving out zero ones; and F11's single diagnostic unchanged.
 
 ## 11. Decisions
@@ -1036,6 +1059,12 @@ Each decision is marked as an owner instruction or a Team A default.
 | D-70 | A registered `[[art]]` row of category `heads` may carry `good_fidgets`, `neutral_fidgets` and `bad_fidgets`, each 0 when absent; any other category, a negative count and a count above the bound are refused; a manifest without them parses and writes as before; a count above 0 uses a listed head's fidget draw and file names (section 2.4.1). This answers SPEC-010 Decision D-29 | Owner instruction (brief of 2026-12-03) | A mod head can idle like a listed head without replacing `heads.lst`, which only one layer can do |
 | D-71 | The bound is 15 | Implementing-side default, on the brief's instruction to take the bound from the existing head rules | SPEC-006 section 3.11: a count of 4 or more is kept as the variant, and the packed identifier and the file name carry the variant modulo 16, so 15 is the largest count that names its own file. Listed heads' list text allows any integer, but no larger count selects a distinct fidget |
 | D-72 | A registered head's counts are used as written, without probing its fidget files; a missing file is SPEC-006 section 3.11's missing-art safe rule | Implementing-side default | The column probe exists to correct the reference's first-column reading of a list row, which a registered row does not have; the counts are the mod author's own declaration |
+| D-74 | The word is `0x830B` `mod_character_editor(mode)`, the first of the run Revision 7 left for pending requests, and pushes 1, 0 or -1 | Owner instruction (2026-12-15) for the word and the wait; the number, name and results are implementing-side defaults | The reader word's shape, so a converter emits both the same way |
+| D-75 | Two modes: 0 the player's sheet (Modify), 1 the blank sheet (Create) | Implementing-side default | They are the new game's two ways into the editor; mode 0 lets a converted premade be adjusted, mode 1 lets a campaign start from nothing |
+| D-76 | Refused in combat, with another modal open, in a hook member or setup, and with no player sheet; a reader is refused while an editor is open | Implementing-side default | One modal at a time, as for the reader; editing statistics during a combat turn would change its arithmetic mid-turn |
+| D-77 | Done writes the sheet as the editor's exit commit leaves it, heals to the maximum, and applies the start model on a sex change | Implementing-side default | The new game's hand-off does the same with the same sheet |
+| D-78 | No sheet files and no quit confirmation in a script's editor | Implementing-side default | A script's screen should not write files into the player's folder or end the session |
+| D-79 | The open editor is UI state, held in the host as the open reader is; the shell runs SPEC-014's editor screen over it | Implementing-side default | The same authority split as SPEC-020 section 2.10, and the same editor screen the new game uses |
 | D-73 | A fidget key is refused on another category whatever its value, at the line of the row's first fidget key; the writer writes a key only for a count above 0 | Implementing-side default | The brief allows the keys only on heads. 0 is the default, so leaving it out reads back to the same row and keeps every manifest without the keys byte-identical |
 
 ## 12. Clean-Room Verification Checklist
@@ -1056,4 +1085,5 @@ Each decision is marked as an owner instruction or a Team A default.
 - [x] Revision 6: written by the implementing side from the owner's brief and the engine it builds. Vectors D1 to D13 are the engine's tests, on synthetic data. No source path and no 40-character hexadecimal string
 - [x] Revision 7: written by the implementing side from the owner's brief `docs/terminal-and-note-modal.md` and the engine it builds. Vectors R1 to R14 are the engine's tests, on synthetic data. No source path and no 40-character hexadecimal string
 - [x] Revision 8: written by the implementing side from the owner's brief of 2026-12-03 and the engine it builds; the bound and file naming come from SPEC-006 section 3.11. Vectors F1 to F12 are the engine's tests, on synthetic data: F1 to F9 in `vault-formats`, F10 and F11 in `vault-platform`, F12 in `vault-core`. No source path and no 40-character hexadecimal string
+- [x] Revision 9: written by the implementing side from the owner's instruction of 2026-12-15 and the engine it builds. Its tests use synthetic sheets, programs and maps only. No source path and no 40-character hexadecimal string
 - [ ] The research linter was not run: Team A has no access to it

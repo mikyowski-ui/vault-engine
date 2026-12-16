@@ -214,6 +214,9 @@ pub struct WorldHost<A: WorldAssets = Box<dyn WorldAssets>> {
     /// SPEC-024a Revision 7: the open reader and the reader words' state.
     /// UI state: never saved, outside every hash.
     pub(crate) reader: crate::host_reader::ReaderHost,
+    /// SPEC-024a Revision 9: the open character editor request and the
+    /// program waiting on it. UI state: never saved, outside every hash.
+    pub(crate) character_editor: Option<crate::host_editor::OpenEditor>,
     /// SPEC-025 §7: whether the session's mod-map rows were checked (once,
     /// on the first tick). Never saved, outside every hash.
     pub(crate) mod_maps_checked: bool,
@@ -444,6 +447,7 @@ impl<A: WorldAssets> WorldHost<A> {
             models: Default::default(),
             first_view: None,
             reader: Default::default(),
+            character_editor: None,
             mod_maps_checked: false,
         }
     }
@@ -712,6 +716,7 @@ impl<A: WorldAssets> WorldHost<A> {
         self.registry.clear();
         // A reader a map program holds goes with the program.
         self.drop_reader();
+        self.drop_character_editor();
         self.programs.clear();
         self.end_debug_stepping();
         self.program_scripts.clear();

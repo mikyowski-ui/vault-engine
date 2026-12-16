@@ -1683,7 +1683,7 @@ impl MapPreview {
     /// (see [`Backdrop`]).
     pub(crate) fn backdrop(&self) -> Backdrop {
         // The reader is a full-screen window, framed as the Pip-Boy is.
-        if self.reader_open() {
+        if self.reader_open() || self.script_editor_open() {
             return Backdrop::Bezel;
         }
         match &self.screen {

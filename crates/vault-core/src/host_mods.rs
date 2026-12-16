@@ -340,8 +340,11 @@ impl<A: WorldAssets> WorldHost<A> {
         }
         let result = match self.operands(vm, row.name, row.args, &operands) {
             Some(args) => self.mod_effect(vm, row, &args),
-            // Revision 7: `mod_reader_open`'s default push is -1.
-            None if row.id == crate::host_reader::MOD_READER_OPEN => {
+            // Revision 7: `mod_reader_open`'s default push is -1, as is
+            // Revision 9's `mod_character_editor`'s.
+            None if row.id == crate::host_reader::MOD_READER_OPEN
+                || row.id == crate::host_editor::MOD_CHARACTER_EDITOR =>
+            {
                 self.sfall_failed(row);
                 Some(SfallValue::Int(-1))
             }
@@ -398,6 +401,8 @@ impl<A: WorldAssets> WorldHost<A> {
                     .and_then(|(category, row)| self.assets.art_fid(category, row));
                 Some(SfallValue::Int(fid.map_or(-1, |fid| fid as i32)))
             }
+            // Revision 9: the character editor.
+            0x830b => self.character_editor_word(vm, args),
             // Revision 7: the reader words.
             0x8320..=0x8322 => self.reader_word(vm, row.id, args),
             _ => None,

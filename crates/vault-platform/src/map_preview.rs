@@ -77,6 +77,7 @@ pub(crate) use qol::{BAYER, MESSAGE_FADE_MS};
 pub(crate) mod reader;
 mod saveload;
 pub(crate) mod scene_render;
+mod script_editor;
 mod seamless;
 pub(crate) use scene_render::SharedRenderer;
 mod session_bridge;
@@ -351,6 +352,9 @@ pub struct MapPreview {
     /// `reader_text_scale` (1 or 2): the document and terminal reader's
     /// glyph scale where the frame has room (`reader`); never the grid.
     reader_text_scale: u8,
+    /// SPEC-024a Revision 9: the character editor a script opened with
+    /// `mod_character_editor`, modal over every screen (`script_editor`).
+    script_editor: Option<Box<crate::editor_screen::EditorStage>>,
     /// The `enhanced` preset's game speed, tactical overlay and HUD
     /// message (`qol`); inert under Vanilla.
     qol_state: qol::Qol,
@@ -814,6 +818,7 @@ impl MapPreview {
             enhanced: None,
             touch: touchbar::TouchBar::default(),
             reader_text_scale: 1,
+            script_editor: None,
             qol_state: qol::Qol::default(),
             scene_renderer: SharedRenderer::default(),
             render_frame: Default::default(),

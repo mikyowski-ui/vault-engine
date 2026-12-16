@@ -1081,6 +1081,7 @@ fn spec024a_mod_words_decode_with_their_names() {
         (0x8308, "mod_set_hook_return"),
         (0x8309, "mod_game_mode"),
         (0x830a, "mod_art_fid"),
+        (0x830b, "mod_character_editor"),
         (0x8320, "mod_reader_open"),
         (0x8321, "mod_reader_last"),
         (0x8322, "mod_reader_exists"),
@@ -1093,7 +1094,7 @@ fn spec024a_mod_words_decode_with_their_names() {
         assert_eq!(instruction.mnemonic(), name);
         assert_eq!(instruction.text(), format!("{name} {word:#06x}"));
     }
-    for word in [0x82ff, 0x830b, 0x831f, 0x8323] {
+    for word in [0x82ff, 0x830c, 0x831f, 0x8323] {
         assert_eq!(classify_in(&words, word), None, "{word:#06x}");
         assert_eq!(
             decode_in(&op(word), 0, &words),
@@ -1106,7 +1107,7 @@ fn spec024a_mod_words_decode_with_their_names() {
     // A word in no catalog keeps its old rendering.
     let bogus = Instruction {
         address: 0,
-        word: 0x830b,
+        word: 0x830c,
         immediate: None,
         mode: None,
     };
@@ -1250,7 +1251,7 @@ fn mod_words_follow_manifest_scripting_in_every_mode() {
             assert_eq!(first.class(), OpcodeClass::Game);
             let reader = decode_with(&op(0x8320), 0, mode).unwrap();
             assert_eq!(reader.text(), "mod_reader_open 0x8320");
-            for word in [0x830b, 0x831f, 0x8323, 0x83ff] {
+            for word in [0x830c, 0x831f, 0x8323, 0x83ff] {
                 assert_eq!(classify_with(mode, word), None, "{word:#06x}");
             }
         }

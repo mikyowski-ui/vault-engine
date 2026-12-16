@@ -256,6 +256,16 @@ programs only (`tests/fixtures/seamless/`).
 | SPEC-025 | 1 (new) | `[[seamless_edges]]` rows, sides and displacement, the seamless crossing from an exit grid, arrival and snapping, the parsed-map cache, map-count headroom and known limits, and the platform's camera continuity, prefetch trigger and border skirt (section 8) | D-1 to D-22 |
 | SPEC-013, SPEC-024a | one cross-reference line each | Point at SPEC-025; no rule changes | none |
 
+Engine Wave 2B-4, of 2026-12-15, was built the same way, from the owner's instruction
+in the engine chat on the converter's beta plan: a script word that opens the character
+editor as a modal screen, the program waiting as for `mod_reader_open`. There is no
+separate brief file. Its tests use synthetic sheets, programs and maps only.
+
+| Spec | Revision | What it records | Decisions |
+| --- | --- | --- | --- |
+| SPEC-024a | 9 | Word `0x830B` `mod_character_editor(mode)`: modes, wait, refusals, result and determinism (section 7.6); the refused runs become `0x830C..=0x831F` and `0x8323..=0x83FF` | D-74 to D-79 |
+| SPEC-020 | 8 | Section 2.10.7: the shell opens the new game's editor screen over the world for the request | D-59 |
+
 **Which text is canonical (owner instruction, 2026-12-01).** Since the Team A/B split
 ended on 2026-11-01, the specs in `specs/approved/` of this repository are the canonical
 ones. A research-vault revision no longer supersedes them by arriving: it replaces a
