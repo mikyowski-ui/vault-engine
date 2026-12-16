@@ -180,6 +180,8 @@ pub struct Game {
     pub renderer: crate::map_preview::SharedRenderer,
     /// `reader_text_scale` (1 or 2) for every world.
     pub reader_text_scale: u8,
+    /// `seamless_preload` for every world (default on).
+    pub seamless_preload: bool,
     sounds: crate::map_preview::SoundBank,
     finished: bool,
     /// SPEC-014 §3.2 a fade outside the world, and the six-bit levels shown
@@ -312,6 +314,7 @@ impl Game {
             mod_export: None,
             renderer: Default::default(),
             reader_text_scale: 1,
+            seamless_preload: true,
             sounds: Default::default(),
             finished: false,
             fade: None,
@@ -703,6 +706,7 @@ impl Game {
             renderer: self.renderer.clone(),
             sfall_files: self.sfall_files.clone(),
             reader_text_scale: self.reader_text_scale,
+            seamless_preload: self.seamless_preload,
         }
         .apply(&mut world, |_| {});
         world.init_game_speed(self.game_speed);
@@ -713,6 +717,13 @@ impl Game {
         self.reader_text_scale = scale;
         if let Some(world) = self.world() {
             world.set_reader_text_scale(scale);
+        }
+    }
+    /// Seamless neighbour preloading for this world and the next ones.
+    pub fn set_seamless_preload(&mut self, preload: bool) {
+        self.seamless_preload = preload;
+        if let Some(world) = self.world() {
+            world.set_seamless_preload(preload);
         }
     }
     /// The game speed for this world and the next ones.

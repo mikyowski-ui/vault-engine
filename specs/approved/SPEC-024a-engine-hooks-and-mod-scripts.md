@@ -184,6 +184,8 @@ A `file` is read through the `Vfs` layers, so a higher layer may replace it, and
 
 A manifest with `[settings]` and no script row is valid, is not scripted, and has no effect. `[Safe rule]`
 
+The `[[seamless_edges]]` rows, and their rules across layers, are SPEC-025 section 2's.
+
 ### 2.4 Art, prototype and tile-remap rows (Revision 5)
 
 A manifest may register rows past the base list files, without replacing those files. These rows do not make a layer scripted (section 2.1), and they work in every session the layer is enabled in. `[Must-match]` for the grammar.

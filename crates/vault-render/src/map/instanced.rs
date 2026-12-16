@@ -12,7 +12,7 @@ use super::{
     Cutout, FloorLight, ListIndexes, MapArt, MapLight, MapRenderError, MapScene, MapView,
     TRANSLUCENT, TileLight,
     backdrop::{Fade, Layout, Shade, Suppress, floor_level},
-    check_floor_view, cursor_visited, cutout_parts, draw_sequence_with,
+    check_floor_view, cursor_visited, cutout_parts, draw_sequence_with, draw_skirts,
     enhanced::{self, RoofPeekParams},
     floor_squares, frame_rect, overscan_hexes_with, placement, render_map_scene, roof_squares,
     translucent_row,
@@ -111,6 +111,11 @@ pub struct MapFrame<'a> {
     pub mask: Option<SpriteImage<'a>>,
     pub uniforms: LayerUniforms,
     pub light: HexLightBuffer,
+    /// The canvas the refresh starts from when the scene has border skirts
+    /// (brief `docs/seamless-overland-edges.md` §5): the skirts drawn on
+    /// index 0 by the reference path's own code, so both paths start from
+    /// the same pixels. `None`: index 0 everywhere.
+    pub base: Option<IndexedImage>,
 }
 
 impl MapFrame<'_> {
@@ -127,6 +132,11 @@ impl MapFrame<'_> {
     /// The base-filled canvas the refresh draws over.
     pub fn base_canvas(&self) -> Result<IndexedImage, InstanceError> {
         let [width, height] = self.uniforms.canvas;
+        if let Some(base) = &self.base
+            && [base.width(), base.height()] == [width, height]
+        {
+            return Ok(base.clone());
+        }
         IndexedImage::new(width, height).map_err(|_| InstanceError::TextureLimit(width, height))
     }
     /// The instances' records in ascending key order.
@@ -295,7 +305,13 @@ pub fn gather_map_frame<'a, A: MapArt>(
     tables: Option<&LookupTables>,
 ) -> Result<MapFrame<'a>, GatherError> {
     check_floor_view(view)?;
-    IndexedImage::new(view.width, view.height).map_err(MapRenderError::from)?;
+    let mut base = IndexedImage::new(view.width, view.height).map_err(MapRenderError::from)?;
+    // The border skirts under everything (brief §5), drawn into the
+    // starting canvas by the reference's own routine.
+    let base = (!scene.skirts.is_empty()).then(|| {
+        draw_skirts(&mut base, view, scene.skirts);
+        base
+    });
     if let Some(light) = scene.light {
         let tables = tables.ok_or(InstanceError::Upload("lookup tables".into()))?;
         if *tables.intensity != *light.palette.intensity_table() {
@@ -724,6 +740,7 @@ pub fn gather_map_frame<'a, A: MapArt>(
         mask: mask.map(|(_, image)| image),
         uniforms,
         light,
+        base,
     })
 }
 
@@ -1205,6 +1222,7 @@ mod tests {
             overscan: false,
             highlight: None,
             backdrop: None,
+            skirts: &[],
         }
     }
 

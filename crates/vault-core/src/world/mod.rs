@@ -426,6 +426,17 @@ pub enum WorldEffect {
         effect: u8,
         name: Vec<u8>,
     },
+    /// SPEC-025 §3.6: a seamless crossing from map `from_map` by its `side`
+    /// border into `to_map` completed. `displacement` is the crossed edge's
+    /// [`crate::seamless::displacement`] (columns, rows): a hex of `to_map`
+    /// plus it is that hex's place in `from_map`'s coordinates.
+    /// Presentation only: neither saved nor hashed.
+    SeamlessCrossing {
+        from_map: i32,
+        to_map: i32,
+        side: vault_formats::mod_manifest::EdgeSide,
+        displacement: (i32, i32),
+    },
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WorldTrace {
@@ -524,6 +535,10 @@ pub struct WorldState {
     pub pending_combat: Option<crate::combat_state::CombatRequest>,
     /// SPEC-013 §3.22 the pending map transition (the last request wins).
     pub pending_transition: Option<Transition>,
+    /// SPEC-025 §3.1: the request an exit grid under the player made, kept
+    /// beside `pending_transition` (a crossing is seamless only when the
+    /// two agree). Neither saved nor hashed.
+    pub(crate) grid_request: Option<Transition>,
     /// SPEC-013 §3.22 the outgoing map was saved and cleared for the town
     /// or world map: no map is loaded until a location is entered.
     pub unloaded: bool,
@@ -689,6 +704,7 @@ impl WorldState {
             persistence: Default::default(),
             pending_combat: None,
             pending_transition: None,
+            grid_request: None,
             unloaded: false,
             pending_loot: None,
             pending_explosion: None,

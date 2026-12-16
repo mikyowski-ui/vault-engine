@@ -583,6 +583,7 @@ pub fn write_setup(
     manifest.protos = setup.protos.into_values().collect();
     manifest.tile_remaps = setup.tile_remaps.into_values().collect();
     manifest.readers = setup.readers.into_values().collect();
+    manifest.seamless_edges = setup.seamless_edges.into_values().collect();
     // SPEC-024a §2.1: a `[[readers]]` row makes the layer scripted, which
     // needs an `id` and the word API; the folder name gives the id.
     if !manifest.readers.is_empty() {

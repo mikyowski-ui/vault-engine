@@ -691,9 +691,12 @@ impl Replay {
             InputCommand::Scaling {
                 aspect_fit,
                 reader_text_scale,
+                seamless_preload,
             } => {
                 self.session
                     .set_reader_text_scale(reader_text_scale.unwrap_or(1));
+                self.session
+                    .set_seamless_preload(seamless_preload.unwrap_or(true));
                 self.scaling = if aspect_fit {
                     vault_render::ScalingMode::AspectFit
                 } else {
@@ -1170,6 +1173,7 @@ mod tests {
             log.push(InputCommand::Scaling {
                 aspect_fit: true,
                 reader_text_scale: None,
+                seamless_preload: None,
             });
             log.push(InputCommand::Enhanced {
                 settings: EnhancedSettings {

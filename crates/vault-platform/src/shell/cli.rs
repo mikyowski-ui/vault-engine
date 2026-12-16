@@ -497,6 +497,11 @@ pub(super) fn start(
     args.preview.reader_text_scale = config
         .filter(|_| args.replay_inputs.is_none())
         .and_then(|config| config.reader_text_scale);
+    // The neighbour preloading of seamless edges; a replay takes it from
+    // its `scaling` record.
+    args.preview.seamless_preload = config
+        .filter(|_| args.replay_inputs.is_none())
+        .and_then(|config| config.seamless_preload);
     // SPEC-024b §3.1: `--sfall` wins; a replay reads no settings.
     if args.replay_inputs.is_none() {
         args.preview.sfall |= modded

@@ -1509,6 +1509,8 @@ impl<A: WorldAssets> WorldHost<A> {
             self.world.combat_state.flags |= crate::critical::state::END_REQUESTED;
         }
         self.world.pending_transition = Some(transition);
+        // SPEC-025 §3.1: a requested transition is never seamless.
+        self.world.grid_request = None;
     }
     /// §3.22 processing out of combat: map 0 (an exit grid's world map,
     /// also requested as -2) opens the world map and -1 the town map, once
@@ -1527,6 +1529,8 @@ impl<A: WorldAssets> WorldHost<A> {
         let Some(transition) = self.world.pending_transition.take() else {
             return Ok(false);
         };
+        // SPEC-025 §3.1: an exit grid the player stepped on made it.
+        let by_grid = self.world.grid_request.take() == Some(transition);
         match transition.map {
             -2..=0 => match self.unload_map() {
                 Ok(false) => self.world.emit(WorldEffect::MapSaveFailed),
@@ -1550,7 +1554,15 @@ impl<A: WorldAssets> WorldHost<A> {
                 }
             },
             map => {
-                let result = self.transition_to(map, transition);
+                // SPEC-025 §3: an exit grid's request along a seamless
+                // edge row crosses seamlessly; anything else as before.
+                let edge = by_grid
+                    .then(|| self.seamless_edge_for(transition))
+                    .flatten();
+                let result = match edge {
+                    Some(edge) => self.seamless_transition(map, transition, edge),
+                    None => self.transition_to(map, transition),
+                };
                 // SPEC-013 §3.22 [May-improve]: steps 2 and 4 use the hex,
                 // elevation and facing saved when processing started, and
                 // a request made during the load (an exit grid at the
@@ -1558,6 +1570,7 @@ impl<A: WorldAssets> WorldHost<A> {
                 // cleared rather than replacing them, even when the
                 // transition fails.
                 self.world.pending_transition = None;
+                self.world.grid_request = None;
                 if let Err(error) = result {
                     self.world
                         .diagnostic(format!("map transition to {map} failed: {error}"));
@@ -1566,15 +1579,24 @@ impl<A: WorldAssets> WorldHost<A> {
         }
         Ok(true)
     }
-    /// §3.22 steps 1-4 for a positive map number.
-    fn transition_to(&mut self, map: i32, transition: Transition) -> Result<(), WorldError> {
-        // SPEC-018 §5.1: under Fallout 2 a number is a `maps.txt` record.
-        let path = if self.world.fallout2.is_some() {
+    /// The file a transition to map number `map` loads. SPEC-018 §5.1:
+    /// under Fallout 2 a number is a `maps.txt` record.
+    pub(crate) fn transition_map_path(&self, map: i32) -> Option<String> {
+        if self.world.fallout2.is_some() {
             self.fallout2_map_path(map)
         } else {
             self.assets.map_path(map)
         }
-        .ok_or_else(|| WorldError::Invalid(format!("map {map} is not available")))?;
+    }
+    /// §3.22 steps 1-4 for a positive map number.
+    pub(crate) fn transition_to(
+        &mut self,
+        map: i32,
+        transition: Transition,
+    ) -> Result<(), WorldError> {
+        let path = self
+            .transition_map_path(map)
+            .ok_or_else(|| WorldError::Invalid(format!("map {map} is not available")))?;
         self.load_map(&path)?;
         // Step 3: the party moves on the world map to the map's town.
         self.move_to_map_town()?;

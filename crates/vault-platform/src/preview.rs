@@ -60,6 +60,10 @@ pub struct PreviewArgs {
     /// from the log's `scaling` record instead.
     #[arg(skip)]
     pub reader_text_scale: Option<u8>,
+    /// The settings' `seamless_preload` (`None`: on). A replay takes it
+    /// from the log's `scaling` record instead.
+    #[arg(skip)]
+    pub seamless_preload: Option<bool>,
     /// SPEC-024b §3.1: opt-in sfall mode, under `fallout2` only. It wins over
     /// the settings file and mod manifests, and a replay needs it, as a
     /// replay reads neither.
@@ -331,6 +335,23 @@ impl AssetPreview {
         match self {
             Self::Map(preview) => preview.set_reader_text_scale(scale),
             Self::Game(game) => game.set_reader_text_scale(scale),
+            _ => {}
+        }
+    }
+    /// Whether seamless neighbours preload (`seamless_preload`): on
+    /// outside a world.
+    pub fn seamless_preload(&self) -> bool {
+        match self {
+            Self::Map(preview) => preview.seamless_preload(),
+            Self::Game(game) => game.seamless_preload,
+            _ => true,
+        }
+    }
+    /// A replay's logged `seamless_preload`.
+    pub fn set_seamless_preload(&mut self, preload: bool) {
+        match self {
+            Self::Map(preview) => preview.set_seamless_preload(preload),
+            Self::Game(game) => game.set_seamless_preload(preload),
             _ => {}
         }
     }
@@ -887,6 +908,7 @@ impl PreviewArgs {
             game.mod_export = self.mod_export.clone();
             game.renderer = renderer;
             game.reader_text_scale = self.reader_text_scale.unwrap_or(1);
+            game.seamless_preload = self.seamless_preload.unwrap_or(true);
             // G-09: the preview and debug keys work in the game only with
             // the explicit flag.
             game.debug_keys = self.debug;
@@ -920,6 +942,7 @@ impl PreviewArgs {
                 renderer,
                 sfall_files: self.sfall_files(),
                 reader_text_scale: self.reader_text_scale.unwrap_or(1),
+                seamless_preload: self.seamless_preload.unwrap_or(true),
             }
             .apply(&mut map, |map| {
                 if self.startup_movies {

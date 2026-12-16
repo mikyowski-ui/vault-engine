@@ -8,6 +8,7 @@ use super::{
 };
 use crate::{WorldError, assets::WorldAssets, host::WorldHost};
 use std::{
+    collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
 };
@@ -52,16 +53,33 @@ fn slot_file(dir: &Path, name: &str) -> Result<PathBuf, WorldError> {
 /// The file `name` of folder `dir`, keeping the spelling an existing file
 /// has (SPEC-023 §3.8 rule 4).
 fn stored_path(dir: &Path, name: &str) -> PathBuf {
-    fs::read_dir(dir)
+    stored_path_in(&stored_names(dir), dir, name)
+}
+
+/// The entries of folder `dir` by ASCII-lowercased name, the first in
+/// directory order for names that differ only in case: read once for a
+/// whole slot, so a slot of many saved maps is not a directory scan per
+/// file (SPEC-025 §6).
+fn stored_names(dir: &Path) -> BTreeMap<String, PathBuf> {
+    let mut names = BTreeMap::new();
+    for path in fs::read_dir(dir)
         .into_iter()
         .flatten()
         .filter_map(Result::ok)
         .map(|entry| entry.path())
-        .find(|path| {
-            path.file_name()
-                .and_then(|file| file.to_str())
-                .is_some_and(|file| file.eq_ignore_ascii_case(name))
-        })
+    {
+        if let Some(file) = path.file_name().and_then(|file| file.to_str()) {
+            names.entry(file.to_ascii_lowercase()).or_insert(path);
+        }
+    }
+    names
+}
+
+/// [`stored_path`] with the folder's entries already read.
+fn stored_path_in(names: &BTreeMap<String, PathBuf>, dir: &Path, name: &str) -> PathBuf {
+    names
+        .get(&name.to_ascii_lowercase())
+        .cloned()
         .unwrap_or_else(|| dir.join(name))
 }
 
@@ -72,12 +90,13 @@ fn stored_path(dir: &Path, name: &str) -> PathBuf {
 /// `.SAV` ([`SlotImage::stale`]), and a save with sfall mode off names
 /// `VAULTSFL.DAT` too (SPEC-024b §5.8). Other files are left alone.
 pub fn write_slot(dir: &Path, image: &SlotImage) -> Result<(), WorldError> {
+    let names = stored_names(dir);
     let targets: Vec<(PathBuf, &[u8])> = image
         .files()
         .iter()
-        .map(|(name, bytes)| (stored_path(dir, name), bytes.as_slice()))
+        .map(|(name, bytes)| (stored_path_in(&names, dir, name), bytes.as_slice()))
         .collect();
-    let sidecar = stored_path(dir, crate::companion::SIDECAR);
+    let sidecar = stored_path_in(&names, dir, crate::companion::SIDECAR);
     let mut ops: Vec<StagedOp> = targets
         .iter()
         .map(|(target, bytes)| StagedOp::Put { target, bytes })
@@ -87,7 +106,7 @@ pub fn write_slot(dir: &Path, image: &SlotImage) -> Result<(), WorldError> {
     }
     let stale = stale_files(dir, image)?;
     ops.extend(stale.iter().map(|target| StagedOp::Delete { target }));
-    let sfall = stored_path(dir, crate::sfall::SIDECAR);
+    let sfall = stored_path_in(&names, dir, crate::sfall::SIDECAR);
     if image.drops_sfall() {
         ops.push(StagedOp::Delete { target: &sfall });
     }

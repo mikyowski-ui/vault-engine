@@ -77,6 +77,7 @@ pub(crate) use qol::{BAYER, MESSAGE_FADE_MS};
 pub(crate) mod reader;
 mod saveload;
 pub(crate) mod scene_render;
+mod seamless;
 pub(crate) use scene_render::SharedRenderer;
 mod session_bridge;
 mod skilldex;
@@ -362,6 +363,10 @@ pub struct MapPreview {
     /// brief `docs/prerendered-backdrop-cutaway.md`); behind a cell so the
     /// object pick (`&self`) decodes the chunks it reads.
     backdrops: std::cell::RefCell<backdrop::Backdrops>,
+    /// Owner brief `docs/seamless-overland-edges.md` §4-§5: the
+    /// `seamless_preload` setting, the neighbours' floor art and the
+    /// border strips (inert on a map without `[[seamless_edges]]` rows).
+    seamless: seamless::Seamless,
 }
 
 /// The map's sprites by tile index or object art. Each art file is read and
@@ -813,6 +818,7 @@ impl MapPreview {
             scene_renderer: SharedRenderer::default(),
             render_frame: Default::default(),
             backdrops: std::cell::RefCell::new(backdrops),
+            seamless: seamless::Seamless::default(),
         })
     }
     /// SPEC-014 §3.19 the `/` and `?` date line, "December: 5/2161 7:21":
@@ -1045,6 +1051,9 @@ impl MapPreview {
         shroud: Option<Shroud<'_>>,
         overscan: bool,
     ) -> AppResult<Vec<IndexedImage>> {
+        // Brief `docs/seamless-overland-edges.md` §5: the preloaded
+        // neighbours' floors beyond their borders (none without edges).
+        let skirt_inputs = self.skirt_inputs();
         // P-02: the world's map by reference and its drawn objects; no map
         // clone per frame.
         let egg = self.egg_mask();
@@ -1054,6 +1063,7 @@ impl MapPreview {
         self.art
             .bind(&self.host.assets, map, &objects, map_file.as_deref())?;
         let ambient = self.host.world.ambient;
+        let skirts = self.skirts(&skirt_inputs);
         // SPEC-001 §3.7: every palette file load, `loadpalettetable` among
         // them, replaces the intensity, mix and blend tables. Fades and
         // cycling change only the display palette, which this canvas of
@@ -1137,6 +1147,7 @@ impl MapPreview {
                 overscan,
                 highlight,
                 backdrop: backdrop.as_ref(),
+                skirts: &skirts,
             };
             // The floor, lit per pixel, then the scene's layers.
             images.push(refreshes.render(map, &objects, view, &self.art, scene)?);

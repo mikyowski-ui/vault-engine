@@ -98,6 +98,24 @@
 //! file = "data/readers/cell_console.toml"  # a file of this layer
 //! ```
 //!
+//! A `[[seamless_edges]]` row links a side of a map's inside border to a
+//! neighbouring map for a seamless crossing on foot (SPEC-025, owner brief
+//! `docs/seamless-overland-edges.md`). Rows of a higher layer replace a lower
+//! layer's row with the same (`from_map`, `from_elevation`, `side`):
+//!
+//! ```toml
+//! [[seamless_edges]]
+//! from_map = 700
+//! from_elevation = 0
+//! side = "north"            # "north", "south", "east" or "west"
+//! to_map = 701
+//! to_elevation = 0
+//! axis_offset = 0           # optional, -200 to 200
+//! arrival_inset = 2         # optional, 0 to 20
+//! preload_margin = 18       # optional, 0 to 100
+//! skirt_hexes = 12          # optional, 0 to 40 (0 draws no skirt)
+//! ```
+//!
 //! The file is the same TOML subset as `load_order.toml`: strings, `true`
 //! and `false`, numbers, `#` comments, the `[enhanced]` table and the
 //! array tables. Unknown keys and tables are errors (a misspelt setting
@@ -202,6 +220,111 @@ enum Section {
     Proto,
     TileRemap,
     Reader,
+    SeamlessEdge,
+}
+
+/// SPEC-025 §2.1: the side of a map's inside border a seamless edge
+/// leaves by. North is the screen-top side (the lowest inside-border row),
+/// south the bottom (the highest row), east the right (the lowest column)
+/// and west the left (the highest column).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum EdgeSide {
+    North,
+    South,
+    East,
+    West,
+}
+
+impl EdgeSide {
+    /// Every side, in key order.
+    pub const ALL: [Self; 4] = [Self::North, Self::South, Self::East, Self::West];
+    /// The manifest value.
+    pub fn name(self) -> &'static str {
+        EDGE_SIDES[self as usize]
+    }
+    /// The side a manifest value names.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|side| side.name() == name)
+    }
+    /// The side across the border: a neighbour is entered by its opposite
+    /// side.
+    pub fn opposite(self) -> Self {
+        match self {
+            Self::North => Self::South,
+            Self::South => Self::North,
+            Self::East => Self::West,
+            Self::West => Self::East,
+        }
+    }
+}
+
+impl fmt::Display for EdgeSide {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.name())
+    }
+}
+
+/// `side`'s values, in [`EdgeSide`] order.
+pub const EDGE_SIDES: [&str; 4] = ["north", "south", "east", "west"];
+/// A `[[seamless_edges]]` map number's range (a save's 16-bit map number).
+pub const EDGE_MAP_NUMBERS: std::ops::RangeInclusive<u32> = 0..=0xffff;
+/// A `[[seamless_edges]]` elevation's range.
+pub const EDGE_ELEVATIONS: std::ops::RangeInclusive<u32> = 0..=2;
+/// `axis_offset`'s range, in hexes along the shared border.
+pub const AXIS_OFFSETS: std::ops::RangeInclusive<i32> = -200..=200;
+/// `arrival_inset`'s range and default, in hexes inward from the target's
+/// opposite border line.
+pub const ARRIVAL_INSETS: std::ops::RangeInclusive<u32> = 0..=20;
+pub const DEFAULT_ARRIVAL_INSET: u8 = 2;
+/// `preload_margin`'s range and default, in hexes from the border line.
+pub const PRELOAD_MARGINS: std::ops::RangeInclusive<u32> = 0..=100;
+pub const DEFAULT_PRELOAD_MARGIN: u8 = 18;
+/// `skirt_hexes`'s range and default; 0 draws no skirt.
+pub const SKIRT_HEXES: std::ops::RangeInclusive<u32> = 0..=40;
+pub const DEFAULT_SKIRT_HEXES: u8 = 12;
+
+/// A `[[seamless_edges]]` entry (SPEC-025 §2): leaving map `from_map` on
+/// `from_elevation` across its `side` border by an exit grid that leads to
+/// (`to_map`, `to_elevation`) is a seamless crossing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SeamlessEdge {
+    pub from_map: u32,
+    pub from_elevation: u8,
+    pub side: EdgeSide,
+    pub to_map: u32,
+    pub to_elevation: u8,
+    /// Added to the departing coordinate along the shared border.
+    pub axis_offset: i32,
+    /// Hexes inward from the target's opposite border line on arrival.
+    pub arrival_inset: u8,
+    /// Hexes from the border line at which the neighbour is preloaded.
+    pub preload_margin: u8,
+    /// Hexes of the neighbour drawn beyond the border; 0 draws none.
+    pub skirt_hexes: u8,
+}
+
+impl Default for SeamlessEdge {
+    fn default() -> Self {
+        Self {
+            from_map: 0,
+            from_elevation: 0,
+            side: EdgeSide::North,
+            to_map: 0,
+            to_elevation: 0,
+            axis_offset: 0,
+            arrival_inset: DEFAULT_ARRIVAL_INSET,
+            preload_margin: DEFAULT_PRELOAD_MARGIN,
+            skirt_hexes: DEFAULT_SKIRT_HEXES,
+        }
+    }
+}
+
+impl SeamlessEdge {
+    /// The row's key: one row per (map, elevation, side) in a manifest,
+    /// and across layers the highest layer's row.
+    pub fn key(&self) -> (u32, u8, EdgeSide) {
+        (self.from_map, self.from_elevation, self.side)
+    }
 }
 
 /// One `[settings]` value (SPEC-024a §7.4). Its type never changes.
@@ -404,6 +527,8 @@ pub struct ModManifest {
     pub tile_remaps: Vec<TileRemapRegistration>,
     /// `[[readers]]` rows, in manifest order.
     pub readers: Vec<ReaderRegistration>,
+    /// SPEC-025 `[[seamless_edges]]` rows, in manifest order.
+    pub seamless_edges: Vec<SeamlessEdge>,
 }
 
 /// The `[enhanced]` table: launch settings, each validated against its
@@ -509,6 +634,8 @@ impl ModManifest {
         let mut fidget_keys: Vec<Option<(usize, &'static str)>> = Vec::new();
         // Where each `[[readers]]` entry began.
         let mut reader_lines: Vec<usize> = Vec::new();
+        // SPEC-025: where each `[[seamless_edges]]` entry began.
+        let mut edge_lines: Vec<usize> = Vec::new();
         for (index, raw) in text.lines().enumerate() {
             let line = index + 1;
             let error = |message: String| ManifestError { line, message };
@@ -578,11 +705,17 @@ impl ModManifest {
                             reader_lines.push(line);
                             Section::Reader
                         }
+                        "seamless_edges" => {
+                            manifest.seamless_edges.push(SeamlessEdge::default());
+                            edge_lines.push(line);
+                            Section::SeamlessEdge
+                        }
                         _ => {
                             return Err(error(format!(
                                 "unknown table `[[{name}]]` (`[[scripts]]`, `[[maps]]`, \
                                  `[[patches]]`, `[[global_scripts]]`, `[[hooks]]`, `[[art]]`, \
-                                 `[[protos]]`, `[[tile_remap]]` or `[[readers]]`)"
+                                 `[[protos]]`, `[[tile_remap]]`, `[[readers]]` or \
+                                 `[[seamless_edges]]`)"
                             )));
                         }
                     };
@@ -952,6 +1085,53 @@ impl ModManifest {
                         _ => return Err(error(format!("unknown key `{key}` in `[[readers]]`"))),
                     }
                 }
+                Section::SeamlessEdge => {
+                    let edge = manifest
+                        .seamless_edges
+                        .last_mut()
+                        .expect("the entry exists");
+                    let small = |value: Value, range: std::ops::RangeInclusive<u32>| {
+                        decimal(value, range)
+                            .map(|number| u8::try_from(number).expect("the range fits"))
+                    };
+                    match key {
+                        "from_map" => edge.from_map = decimal(value, EDGE_MAP_NUMBERS)?,
+                        "to_map" => edge.to_map = decimal(value, EDGE_MAP_NUMBERS)?,
+                        "from_elevation" => edge.from_elevation = small(value, EDGE_ELEVATIONS)?,
+                        "to_elevation" => edge.to_elevation = small(value, EDGE_ELEVATIONS)?,
+                        "side" => {
+                            let side = one_of(value, &EDGE_SIDES)?;
+                            edge.side = EdgeSide::from_name(&side).expect("a checked side");
+                        }
+                        "axis_offset" => {
+                            let expects = format!(
+                                "`axis_offset` is a decimal integer from {} to {}",
+                                AXIS_OFFSETS.start(),
+                                AXIS_OFFSETS.end()
+                            );
+                            match value {
+                                Value::Number(number)
+                                    if !raw.contains(['.', 'e', 'E'])
+                                        && number.fract() == 0.0
+                                        && (f64::from(*AXIS_OFFSETS.start())
+                                            ..=f64::from(*AXIS_OFFSETS.end()))
+                                            .contains(&number) =>
+                                {
+                                    edge.axis_offset = number as i32;
+                                }
+                                _ => return Err(error(format!("{expects}, not {raw}"))),
+                            }
+                        }
+                        "arrival_inset" => edge.arrival_inset = small(value, ARRIVAL_INSETS)?,
+                        "preload_margin" => edge.preload_margin = small(value, PRELOAD_MARGINS)?,
+                        "skirt_hexes" => edge.skirt_hexes = small(value, SKIRT_HEXES)?,
+                        _ => {
+                            return Err(error(format!(
+                                "unknown key `{key}` in `[[seamless_edges]]`"
+                            )));
+                        }
+                    }
+                }
                 Section::Top => match key {
                     "name" => {
                         let name = string(value)?;
@@ -1002,7 +1182,38 @@ impl ModManifest {
         manifest.check_scripting()?;
         manifest.check_rows(&row_lines, &fidget_keys)?;
         manifest.check_readers(&reader_lines)?;
+        manifest.check_edges(&edge_lines)?;
         Ok(manifest)
+    }
+    /// SPEC-025 §2.2 within one manifest: a row leading to its own map
+    /// and elevation, and two rows with one (map, elevation, side). `lines`
+    /// are where each `[[seamless_edges]]` entry began.
+    fn check_edges(&self, lines: &[usize]) -> Result<(), ManifestError> {
+        for (row, edge) in self.seamless_edges.iter().enumerate() {
+            let line = lines[row];
+            if (edge.from_map, edge.from_elevation) == (edge.to_map, edge.to_elevation) {
+                return Err(ManifestError {
+                    line,
+                    message: format!(
+                        "`[[seamless_edges]]` leads map {} elevation {} to itself",
+                        edge.from_map, edge.from_elevation
+                    ),
+                });
+            }
+            if self.seamless_edges[..row]
+                .iter()
+                .any(|other| other.key() == edge.key())
+            {
+                return Err(ManifestError {
+                    line,
+                    message: format!(
+                        "two `[[seamless_edges]]` leave map {} elevation {} by its {} side",
+                        edge.from_map, edge.from_elevation, edge.side
+                    ),
+                });
+            }
+        }
+        Ok(())
     }
     /// `docs/extended-art-namespaces.md` §4 items 2, 4 and 5 within one
     /// manifest: the critter and head index cap, a (category, index)
@@ -1150,6 +1361,16 @@ impl ModManifest {
             Section::Proto => ("protos", &["category", "file", "index"]),
             Section::TileRemap => ("tile_remap", &["map", "file"]),
             Section::Reader => ("readers", &["id", "file"]),
+            Section::SeamlessEdge => (
+                "seamless_edges",
+                &[
+                    "from_map",
+                    "from_elevation",
+                    "side",
+                    "to_map",
+                    "to_elevation",
+                ],
+            ),
             Section::Top | Section::Enhanced | Section::Scripting | Section::Settings => {
                 return Ok(());
             }
@@ -1309,6 +1530,38 @@ impl ModManifest {
             text += &quote("id", &reader.id)?;
             text += &quote("file", &reader.file)?;
         }
+        // SPEC-025: the optional keys are written only when not the
+        // default, so a row without them keeps its bytes.
+        for edge in &self.seamless_edges {
+            text += "\n[[seamless_edges]]\n";
+            text += &format!(
+                "from_map = {}\nfrom_elevation = {}\nside = \"{}\"\nto_map = {}\n\
+                 to_elevation = {}\n",
+                edge.from_map, edge.from_elevation, edge.side, edge.to_map, edge.to_elevation
+            );
+            for (key, value, default) in [
+                ("axis_offset", edge.axis_offset, 0),
+                (
+                    "arrival_inset",
+                    i32::from(edge.arrival_inset),
+                    i32::from(DEFAULT_ARRIVAL_INSET),
+                ),
+                (
+                    "preload_margin",
+                    i32::from(edge.preload_margin),
+                    i32::from(DEFAULT_PRELOAD_MARGIN),
+                ),
+                (
+                    "skirt_hexes",
+                    i32::from(edge.skirt_hexes),
+                    i32::from(DEFAULT_SKIRT_HEXES),
+                ),
+            ] {
+                if value != default {
+                    text += &format!("{key} = {value}\n");
+                }
+            }
+        }
         // What is written must read back.
         Self::parse(&text).map_err(|error| bad(error.message))?;
         Ok(text)
@@ -1373,6 +1626,7 @@ impl ModManifest {
             || !self.protos.is_empty()
             || !self.tile_remaps.is_empty()
             || !self.readers.is_empty()
+            || !self.seamless_edges.is_empty()
         {
             text += "\nIt registers, without replacing scripts.lst or whole tables:\n";
             for script in &self.scripts {
@@ -1414,6 +1668,12 @@ impl ModManifest {
             }
             for reader in &self.readers {
                 text += &format!("  reader {}: {}\n", reader.id, reader.file);
+            }
+            for edge in &self.seamless_edges {
+                text += &format!(
+                    "  seamless edge: map {} elevation {} {} side to map {} elevation {}\n",
+                    edge.from_map, edge.from_elevation, edge.side, edge.to_map, edge.to_elevation
+                );
             }
             if !self.art.is_empty() || !self.protos.is_empty() {
                 text += "  (art and prototype rows add to the art and proto lists without \
@@ -1463,6 +1723,9 @@ pub struct ModRegistry {
     pub tile_remaps: BTreeMap<String, TileRemapRegistration>,
     /// Revision 7: `[[readers]]` rows by id.
     pub readers: BTreeMap<String, ReaderRegistration>,
+    /// SPEC-025 `[[seamless_edges]]` rows by (map, elevation, side): the
+    /// highest layer's row for each.
+    pub seamless_edges: BTreeMap<(u32, u8, EdgeSide), SeamlessEdge>,
 }
 
 impl ModRegistry {
@@ -1552,8 +1815,20 @@ impl ModRegistry {
                 }
                 registry.readers.insert(reader.id.clone(), reader.clone());
             }
+            // SPEC-025 §2.2: unlike the other rows, a higher layer's edge
+            // replaces a lower layer's edge with the same key.
+            for edge in &manifest.seamless_edges {
+                registry.seamless_edges.insert(edge.key(), *edge);
+            }
         }
         Ok(registry)
+    }
+    /// SPEC-025: the merged `[[seamless_edges]]` rows leaving map `map` on
+    /// `elevation`, in [`EdgeSide`] order.
+    pub fn edges_from(&self, map: u32, elevation: u8) -> impl Iterator<Item = &SeamlessEdge> {
+        self.seamless_edges
+            .range((map, elevation, EdgeSide::North)..=(map, elevation, EdgeSide::West))
+            .map(|(_, edge)| edge)
     }
     /// The `[[art]]` rows, ascending by (category, index).
     pub fn art(&self) -> impl Iterator<Item = &ArtRegistration> {
@@ -1606,6 +1881,7 @@ impl ModRegistry {
             && self.protos.is_empty()
             && self.tile_remaps.is_empty()
             && self.readers.is_empty()
+            && self.seamless_edges.is_empty()
     }
     /// Revision 7: the `[[readers]]` row of `id`, compared as exact bytes.
     pub fn reader(&self, id: &str) -> Option<&ReaderRegistration> {
@@ -2847,5 +3123,335 @@ mod registration_tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    /// SPEC-025 vector M1's row: map 700's north side leads to map 701.
+    const EDGE: &str = "from_map = 700\nfrom_elevation = 0\nside = \"north\"\nto_map = 701\n\
+                        to_elevation = 0\n";
+
+    fn edge_manifest(rows: &[&str]) -> String {
+        let mut text = String::from("name = \"Overland\"\n");
+        for row in rows {
+            text += "\n[[seamless_edges]]\n";
+            text += row;
+        }
+        text
+    }
+
+    /// SPEC-025 vectors M1 and M2: the required keys, the defaults of the
+    /// optional ones, every value written back, and only the optional keys
+    /// that are not their defaults.
+    #[test]
+    fn spec025_seamless_edges_parse_default_and_write_back() {
+        let manifest = ModManifest::parse(&edge_manifest(&[EDGE])).unwrap();
+        assert_eq!(
+            manifest.seamless_edges,
+            [SeamlessEdge {
+                from_map: 700,
+                from_elevation: 0,
+                side: EdgeSide::North,
+                to_map: 701,
+                to_elevation: 0,
+                axis_offset: 0,
+                arrival_inset: 2,
+                preload_margin: 18,
+                skirt_hexes: 12,
+            }]
+        );
+        assert_eq!(
+            manifest.to_toml().unwrap(),
+            "# A Vault Engine mod layer's manifest (see README.txt).\nname = \"Overland\"\n\
+             \n[[seamless_edges]]\nfrom_map = 700\nfrom_elevation = 0\nside = \"north\"\n\
+             to_map = 701\nto_elevation = 0\n"
+        );
+        let full = "from_map = 0\nfrom_elevation = 2\nside = \"west\"\nto_map = 65535\n\
+                    to_elevation = 1\naxis_offset = -200\narrival_inset = 20\n\
+                    preload_margin = 100\nskirt_hexes = 0\n";
+        let other = "side = \"east\"\nto_elevation = 2\nto_map = 66\nfrom_elevation = 2\n\
+                     from_map = 0\naxis_offset = 200\narrival_inset = 0\npreload_margin = 0\n\
+                     skirt_hexes = 40\n";
+        let south = "from_map = 700\nfrom_elevation = 0\nside = \"south\"\nto_map = 700\n\
+                     to_elevation = 1\nskirt_hexes = 12\naxis_offset = 0\n";
+        let manifest = ModManifest::parse(&edge_manifest(&[full, other, south])).unwrap();
+        let [west, east, south] = manifest.seamless_edges.clone().try_into().unwrap();
+        assert_eq!(
+            (west.side, west.from_map, west.to_map, west.from_elevation),
+            (EdgeSide::West, 0, 65535, 2)
+        );
+        assert_eq!(
+            (
+                west.axis_offset,
+                west.arrival_inset,
+                west.preload_margin,
+                west.skirt_hexes
+            ),
+            (-200, 20, 100, 0)
+        );
+        assert_eq!(
+            (
+                east.side,
+                east.axis_offset,
+                east.arrival_inset,
+                east.preload_margin,
+                east.skirt_hexes
+            ),
+            (EdgeSide::East, 200, 0, 0, 40)
+        );
+        // Another elevation of the same map is not a self-loop.
+        assert_eq!(
+            (south.side, south.to_map, south.to_elevation),
+            (EdgeSide::South, 700, 1)
+        );
+        let text = manifest.to_toml().unwrap();
+        assert!(
+            text.ends_with(
+                "\n[[seamless_edges]]\nfrom_map = 0\nfrom_elevation = 2\nside = \"west\"\n\
+                 to_map = 65535\nto_elevation = 1\naxis_offset = -200\narrival_inset = 20\n\
+                 preload_margin = 100\nskirt_hexes = 0\n\
+                 \n[[seamless_edges]]\nfrom_map = 0\nfrom_elevation = 2\nside = \"east\"\n\
+                 to_map = 66\nto_elevation = 2\naxis_offset = 200\narrival_inset = 0\n\
+                 preload_margin = 0\nskirt_hexes = 40\n\
+                 \n[[seamless_edges]]\nfrom_map = 700\nfrom_elevation = 0\nside = \"south\"\n\
+                 to_map = 700\nto_elevation = 1\n"
+            ),
+            "{text}"
+        );
+        assert_eq!(ModManifest::parse(&text).unwrap(), manifest);
+        let readme = manifest.readme(&[]);
+        assert!(
+            readme.contains(
+                "  seamless edge: map 0 elevation 2 west side to map 65535 elevation 1\n"
+            ),
+            "{readme}"
+        );
+        // Every side by name, and back.
+        for (name, side) in EDGE_SIDES.iter().zip(EdgeSide::ALL) {
+            assert_eq!(EdgeSide::from_name(name), Some(side));
+            assert_eq!(side.name(), *name);
+            assert_eq!(side.opposite().opposite(), side);
+            assert_ne!(side.opposite(), side);
+        }
+        assert_eq!(EdgeSide::from_name("North"), None);
+    }
+
+    /// SPEC-025 vector M3: each refusal names its line, as the other rows'
+    /// do.
+    #[test]
+    fn spec025_seamless_edges_refuse_malformed_rows_naming_the_line() {
+        let row = |extra: &str| format!("name = \"a\"\n[[seamless_edges]]\n{EDGE}{extra}");
+        let missing = |key: &str| {
+            let body: String = EDGE
+                .lines()
+                .filter(|line| !line.starts_with(&format!("{key} ")))
+                .map(|line| format!("{line}\n"))
+                .collect();
+            format!("name = \"a\"\n[[seamless_edges]]\n{body}")
+        };
+        let mut cases: Vec<(String, usize, String)> = Vec::new();
+        for key in [
+            "from_map",
+            "from_elevation",
+            "side",
+            "to_map",
+            "to_elevation",
+        ] {
+            cases.push((
+                missing(key),
+                2,
+                format!("`[[seamless_edges]]` needs `{key}`"),
+            ));
+        }
+        let replaced = |key: &str, value: &str| {
+            let body: String = EDGE
+                .lines()
+                .map(|line| {
+                    if line.starts_with(&format!("{key} ")) {
+                        format!("{key} = {value}\n")
+                    } else {
+                        format!("{line}\n")
+                    }
+                })
+                .collect();
+            format!("name = \"a\"\n[[seamless_edges]]\n{body}")
+        };
+        let line_of = |key: &str| 3 + EDGE.lines().position(|line| line.starts_with(key)).unwrap();
+        for (key, value, needle) in [
+            (
+                "side",
+                "\"up\"",
+                "`side` is one of \"north\", \"south\", \"east\", \"west\"",
+            ),
+            ("side", "\"North\"", "`side` is one of"),
+            ("side", "1", "`side` expects a string"),
+            (
+                "from_map",
+                "65536",
+                "`from_map` is a whole number from 0 to 65535",
+            ),
+            ("to_map", "-1", "`to_map` is a whole number from 0 to 65535"),
+            ("to_map", "701.5", "`to_map` is a decimal integer"),
+            (
+                "from_elevation",
+                "3",
+                "`from_elevation` is a whole number from 0 to 2",
+            ),
+            (
+                "to_elevation",
+                "\"0\"",
+                "`to_elevation` is a whole number from 0 to 2",
+            ),
+        ] {
+            cases.push((replaced(key, value), line_of(key), needle.to_owned()));
+        }
+        let extra_line = 3 + EDGE.lines().count();
+        for (extra, needle) in [
+            (
+                "axis_offset = 201",
+                "`axis_offset` is a decimal integer from -200 to 200",
+            ),
+            (
+                "axis_offset = -201",
+                "`axis_offset` is a decimal integer from -200 to 200",
+            ),
+            ("axis_offset = 1.0", "`axis_offset` is a decimal integer"),
+            ("axis_offset = \"1\"", "`axis_offset` is a decimal integer"),
+            (
+                "arrival_inset = 21",
+                "`arrival_inset` is a whole number from 0 to 20",
+            ),
+            (
+                "preload_margin = 101",
+                "`preload_margin` is a whole number from 0 to 100",
+            ),
+            (
+                "skirt_hexes = 41",
+                "`skirt_hexes` is a whole number from 0 to 40",
+            ),
+            (
+                "skirt_hexes = -1",
+                "`skirt_hexes` is a whole number from 0 to 40",
+            ),
+            ("other = 1", "unknown key `other` in `[[seamless_edges]]`"),
+            ("side = \"south\"", "duplicate key `side`"),
+        ] {
+            cases.push((row(&format!("{extra}\n")), extra_line, needle.to_owned()));
+        }
+        // A self-loop, at the row's line.
+        cases.push((
+            replaced("to_map", "700"),
+            2,
+            "leads map 700 elevation 0 to itself".to_owned(),
+        ));
+        // A second row with the same map, elevation and side, at its line.
+        cases.push((
+            format!(
+                "{}\n[[seamless_edges]]\n{}",
+                row(""),
+                EDGE.replace("701", "702")
+            ),
+            9,
+            "two `[[seamless_edges]]` leave map 700 elevation 0 by its north side".to_owned(),
+        ));
+        // A table name spelt otherwise is an unknown table.
+        cases.push((
+            "name = \"a\"\n[[seamless_edge]]\n".to_owned(),
+            2,
+            "unknown table `[[seamless_edge]]`".to_owned(),
+        ));
+        for (text, line, needle) in cases {
+            let error = ModManifest::parse(&text).unwrap_err();
+            assert_eq!(error.line, line, "{text}: {error}");
+            assert!(error.message.contains(&needle), "{text}: {error}");
+        }
+        // The same side of another elevation, and of another map, are
+        // separate rows.
+        let other_elevation = EDGE.replace("from_elevation = 0", "from_elevation = 1");
+        let other_map = EDGE.replace("from_map = 700", "from_map = 702");
+        let manifest = ModManifest::parse(&edge_manifest(&[EDGE, &other_elevation, &other_map]));
+        assert_eq!(manifest.unwrap().seamless_edges.len(), 3);
+    }
+
+    /// SPEC-025 vector M4: across layers a higher layer's row replaces a
+    /// lower layer's row with the same key, in either order, and rows with
+    /// other keys merge; the other rows still conflict.
+    #[test]
+    fn spec025_a_higher_layer_replaces_a_lower_layers_edge() {
+        let lower = ModManifest::parse(&edge_manifest(&[
+            EDGE,
+            "from_map = 701\nfrom_elevation = 0\nside = \"south\"\nto_map = 700\n\
+             to_elevation = 0\n",
+        ]))
+        .unwrap();
+        let upper = ModManifest::parse(&edge_manifest(&[&format!(
+            "{}axis_offset = 4\n",
+            EDGE.replace("to_map = 701", "to_map = 705")
+        )]))
+        .unwrap();
+        let key = (700, 0, EdgeSide::North);
+        let registry = ModRegistry::build([&lower, &upper]).unwrap();
+        assert_eq!(registry.seamless_edges.len(), 2);
+        assert_eq!(
+            (
+                registry.seamless_edges[&key].to_map,
+                registry.seamless_edges[&key].axis_offset
+            ),
+            (705, 4)
+        );
+        let registry = ModRegistry::build([&upper, &lower]).unwrap();
+        assert_eq!(
+            (
+                registry.seamless_edges[&key].to_map,
+                registry.seamless_edges[&key].axis_offset
+            ),
+            (701, 0)
+        );
+        assert!(!registry.is_empty());
+        assert_eq!(
+            registry
+                .edges_from(701, 0)
+                .map(|edge| (edge.side, edge.to_map))
+                .collect::<Vec<_>>(),
+            [(EdgeSide::South, 700)]
+        );
+        assert_eq!(registry.edges_from(701, 1).count(), 0);
+        assert_eq!(registry.edges_from(699, 0).count(), 0);
+        // Edges in key order: by map, elevation, then north, south, east,
+        // west.
+        let sides = ModManifest::parse(&edge_manifest(&[
+            &EDGE.replace("north", "west"),
+            &EDGE.replace("north", "east"),
+            EDGE,
+            &EDGE.replace("north", "south"),
+        ]))
+        .unwrap();
+        let registry = ModRegistry::build([&sides]).unwrap();
+        assert_eq!(
+            registry
+                .edges_from(700, 0)
+                .map(|edge| edge.side)
+                .collect::<Vec<_>>(),
+            EdgeSide::ALL
+        );
+    }
+
+    /// SPEC-025 §2.3: a manifest without `[[seamless_edges]]` rows reads
+    /// and writes back as it did before the rows existed.
+    #[test]
+    fn spec025_manifests_without_edges_keep_their_bytes() {
+        let scripted = ModManifest::parse(
+            "name = \"s\"\nid = \"s\"\napi = 1\n[[hooks]]\npoint = \"HOOK_CALCAPCOST\"\n\
+             file = \"gl_s.int\"\n[[maps]]\nfile = \"m.map\"\nnumber = 66\n",
+        )
+        .unwrap();
+        for manifest in [scripted.clone(), ModManifest::parse(ROWS).unwrap()] {
+            assert!(manifest.seamless_edges.is_empty());
+            let text = manifest.to_toml().unwrap();
+            assert!(!text.contains("seamless"), "{text}");
+            let again = ModManifest::parse(&text).unwrap();
+            assert_eq!(again.to_toml().unwrap(), text);
+            assert!(!manifest.readme(&[]).contains("seamless"));
+        }
+        let empty = ModRegistry::build([&scripted]).unwrap();
+        assert!(empty.seamless_edges.is_empty());
     }
 }

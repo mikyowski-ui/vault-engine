@@ -41,8 +41,8 @@ pub use objects::{
 pub(crate) use roof::cutout_parts;
 use roof::roof_squares;
 pub use roof::{Cutout, RoofCutaway};
-use tiles::{check_floor_view, floor_squares, render_floor_recorded, square_offsets};
-pub use tiles::{render_floor, render_floor_lit};
+pub use tiles::{BorderSkirt, hex_displacement_pixels, render_floor, render_floor_lit};
+use tiles::{check_floor_view, draw_skirts, floor_squares, render_floor_recorded, square_offsets};
 
 pub trait MapArt {
     fn frame(
@@ -158,6 +158,10 @@ pub struct MapScene<'a> {
     /// in the upright pass after its hex's objects; it suppresses the
     /// objects it lists.
     pub backdrop: Option<&'a BackdropView<'a>>,
+    /// Owner brief `docs/seamless-overland-edges.md` §5: neighbour floors
+    /// drawn unlit under the whole refresh, in order (empty: the refresh
+    /// is drawn as without the field).
+    pub skirts: &'a [BorderSkirt<'a>],
 }
 
 /// The `enhanced` preset's shroud: view pixels over hexes outside the
@@ -266,7 +270,7 @@ pub(crate) fn render_map_scene_recorded(
         Some(record) => Some(&mut **record),
         None => None,
     };
-    let mut image = render_floor_recorded(map, view, art, scene.light, floor_record)?;
+    let mut image = render_floor_recorded(map, view, art, scene.light, scene.skirts, floor_record)?;
     draw_map_scene_recorded(&mut image, map, objects, view, art, scene, record)?;
     Ok(image)
 }
@@ -530,5 +534,7 @@ mod backdrop_tests;
 mod enhanced_tests;
 #[cfg(test)]
 mod instanced_tests;
+#[cfg(test)]
+mod skirt_tests;
 #[cfg(test)]
 mod tests;

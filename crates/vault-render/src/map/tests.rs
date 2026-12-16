@@ -879,6 +879,7 @@ fn spec014_cutout_relights_inside_the_mask() {
             overscan: false,
             highlight: None,
             backdrop: None,
+            skirts: &[],
         };
         draw_map_scene(&mut image, &map, &scene(vec![wall]), view, &art, scene_cut).unwrap();
         let [x, y] = view.grid.hex_center(20300).unwrap();

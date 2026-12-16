@@ -188,6 +188,36 @@ impl Camera {
             zoom.anchor = None;
         }
     }
+    /// A seamless border crossing (owner brief
+    /// `docs/seamless-overland-edges.md` §3.5): the player, last seen at
+    /// the old map's point, now stands at `player` on the new map. The
+    /// whole camera moves with the player: its center, its target, the
+    /// player it saw last (so no jump is seen), a running pan and an
+    /// anchored zoom keep their places relative to the player, and the
+    /// zoom, following and smoothing stay as they were. Without a player
+    /// seen before it snaps to `player`, as a map entry does. The bounds
+    /// clamp the result at the next tick as usual.
+    pub fn carry_across(&mut self, player: [f64; 2]) {
+        let Some(old) = self.player else {
+            self.snap(player);
+            return;
+        };
+        let delta = [player[0] - old[0], player[1] - old[1]];
+        let moved = |point: [f64; 2]| [point[0] + delta[0], point[1] + delta[1]];
+        self.center = moved(self.center);
+        self.target = moved(self.target);
+        self.player = Some(player);
+        if let Some(pan) = &mut self.pan {
+            pan.from = moved(pan.from);
+            if let PanGoal::Point(point) = &mut pan.goal {
+                *point = moved(*point);
+            }
+        }
+        if let Some(zoom) = &mut self.zoom_anim {
+            zoom.center0 = moved(zoom.center0);
+            zoom.anchor = zoom.anchor.map(moved);
+        }
+    }
     /// A manual pan by `delta` default-grid pixels (a pointer drag): it
     /// moves the view at once and stops following.
     pub fn drag(&mut self, delta: [f64; 2]) {
@@ -520,6 +550,41 @@ mod tests {
         let mut snapping = Camera::new([0.0, 0.0], 1.0, false);
         snapping.tick(0, input([100.0, 50.0]));
         assert_eq!(snapping.center, [100.0, 50.0]);
+    }
+
+    /// Brief `docs/seamless-overland-edges.md` §3.5: a crossing moves the
+    /// camera with the player, so the lag behind a followed player, the
+    /// zoom and the following are kept, and the next tick sees no jump.
+    #[test]
+    fn a_seamless_crossing_carries_the_camera_with_the_player() {
+        let mut camera = Camera::new([0.0, 0.0], 1.0, true);
+        camera.zoom = 1.7;
+        camera.tick(0, input([0.0, 0.0]));
+        camera.tick(16, input([40.0, 30.0]));
+        let lag = [camera.center[0] - 40.0, camera.center[1] - 30.0];
+        assert!(lag[0] < -1.0, "a smooth follow lags: {lag:?}");
+        // The player arrives 3000 pixels away on the new map.
+        let arrived = [3040.0, -1970.0];
+        camera.carry_across(arrived);
+        let kept = [camera.center[0] - arrived[0], camera.center[1] - arrived[1]];
+        assert!((kept[0] - lag[0]).abs() < 1e-9 && (kept[1] - lag[1]).abs() < 1e-9);
+        assert_eq!(camera.zoom, 1.7);
+        assert!(camera.follow);
+        // No jump: the follow keeps easing from the kept lag, not snapping.
+        camera.tick(32, input(arrived));
+        assert_ne!(camera.center, arrived);
+        assert!((camera.center[0] - arrived[0]).abs() < lag[0].abs());
+        // A camera that never saw the player snaps to it.
+        let mut fresh = Camera::new([5.0, 5.0], 1.0, true);
+        fresh.carry_across([100.0, 100.0]);
+        assert_eq!(fresh.center, [100.0, 100.0]);
+        // A camera not following keeps its offset too.
+        let mut still = Camera::new([0.0, 0.0], 1.0, false);
+        still.follow = false;
+        still.tick(0, input([10.0, 10.0]));
+        still.carry_across([1010.0, 510.0]);
+        assert_eq!(still.center, [1000.0, 500.0]);
+        assert!(!still.follow);
     }
 
     #[test]

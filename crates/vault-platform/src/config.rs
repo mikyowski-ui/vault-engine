@@ -585,6 +585,13 @@ pub struct Config {
     /// Each glyph is drawn at that scale where the frame has room; the
     /// grid and the pagination never change.
     pub reader_text_scale: Option<u8>,
+    /// `seamless_preload` (default on; owner brief
+    /// `docs/seamless-overland-edges.md` §4): parse the neighbour across a
+    /// declared `[[seamless_edges]]` border once the player comes within
+    /// the edge's `preload_margin`, and draw its floor beyond the border
+    /// (§5). It changes no world state; a replay takes it from its
+    /// `scaling` record.
+    pub seamless_preload: Option<bool>,
     /// The active scope's `sfall` (SPEC-024b §3.1), like [`Self::mod_list`].
     pub sfall: Option<bool>,
     /// SPEC-020 §2.4: the edition a player last chose, kept as written, so
@@ -1138,6 +1145,7 @@ impl Config {
                         .ok_or_else(|| format!("{expects}, not {scale}"))?,
                 );
             }
+            "seamless_preload" => self.seamless_preload = Some(boolean(value)?),
             "last_played" => match value {
                 Value::String(text) => self.last_played = Some(text),
                 other => self.unknown.push((key.to_owned(), other)),
@@ -1296,6 +1304,9 @@ impl Config {
         }
         if let Some(scale) = self.reader_text_scale {
             line("reader_text_scale", scale.to_string());
+        }
+        if let Some(preload) = self.seamless_preload {
+            line("seamless_preload", preload.to_string());
         }
         if let Some(text) = &self.last_played {
             line("last_played", quote(text));
@@ -2035,7 +2046,7 @@ impl SettingsLines {
     }
 }
 
-const KNOWN: [&str; 26] = [
+const KNOWN: [&str; 27] = [
     "master_dat",
     "critter_dat",
     "data_root",
@@ -2059,6 +2070,7 @@ const KNOWN: [&str; 26] = [
     "render_path",
     "backdrop_cache_mib",
     "reader_text_scale",
+    "seamless_preload",
     "load_order",
     "last_played",
     "hotkey_hints",
@@ -3040,6 +3052,42 @@ future_float = 5e-1
                     .contains("`reader_text_scale` is a whole number from 1 to 2"),
                 "{text}: {error}"
             );
+        }
+    }
+
+    /// `seamless_preload` (`docs/seamless-overland-edges.md` §4): either
+    /// value parses and survives a rewrite, a file without one gets none,
+    /// a repeat is refused and anything but a boolean names its line.
+    #[test]
+    fn the_seamless_preload_parses_round_trips_and_names_bad_values() {
+        assert_eq!(Config::default().seamless_preload, None);
+        for preload in [true, false] {
+            let text = format!("seamless_preload = {preload}");
+            let config = Config::parse(&text).unwrap();
+            assert_eq!(config.seamless_preload, Some(preload), "{text}");
+            assert!(config.unknown.is_empty());
+            let written = config.to_toml().unwrap();
+            assert!(
+                written.contains(&format!("seamless_preload = {preload}\n")),
+                "{written}"
+            );
+            assert_eq!(Config::parse(&written).unwrap(), config);
+        }
+        let written = Config::parse("audio = true\n").unwrap().to_toml().unwrap();
+        assert!(!written.contains("seamless_preload"), "{written}");
+        assert_eq!(
+            Config::parse("seamless_preload = true\nseamless_preload = false")
+                .unwrap_err()
+                .to_string(),
+            "line 2: duplicate key `seamless_preload`"
+        );
+        for text in [
+            "seamless_preload = 1",
+            "seamless_preload = \"yes\"",
+            "seamless_preload = 1.0",
+        ] {
+            let error = Config::parse(&format!("audio = true\n{text}")).unwrap_err();
+            assert_eq!(error.line, 2, "{text}");
         }
     }
 

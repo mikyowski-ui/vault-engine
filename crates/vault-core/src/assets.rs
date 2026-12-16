@@ -211,6 +211,68 @@ pub trait WorldAssets {
     fn reader_ids(&self) -> Vec<String> {
         Vec::new()
     }
+    /// What the mod layers register, merged (`None` for assets without a
+    /// registry).
+    fn mod_registry(&self) -> Option<&ModRegistry> {
+        None
+    }
+    /// SPEC-025 §5: the parsed map at `path` when the prefetch cache holds
+    /// it (a pristine parse, for drawing; never the working `.SAV` copy).
+    fn cached_map(&self, _path: &str) -> Option<Arc<MapFile>> {
+        None
+    }
+    /// SPEC-025 §5: parse the map at `path` into the prefetch cache.
+    /// `Ok(true)` when the cache holds it afterwards, `Ok(false)` for
+    /// assets without a cache or a path that already failed (not retried),
+    /// and the error on a path's first failure.
+    fn prefetch_map(&self, _path: &str) -> Result<bool, WorldError> {
+        Ok(false)
+    }
+}
+
+/// SPEC-025 §5.1 the prefetch cache's capacity: the current map and its
+/// four neighbours.
+pub const MAP_CACHE_CAPACITY: usize = 5;
+
+/// A prefetched map: the bytes it was parsed from and the parse.
+struct CachedMap {
+    path: String,
+    bytes: Vec<u8>,
+    map: Arc<MapFile>,
+}
+
+/// SPEC-025 §5 the bounded LRU of prefetched maps, least recently used
+/// first, and the paths whose prefetch failed (bounded like the other
+/// failure caches).
+#[derive(Default)]
+struct MapCache {
+    entries: std::collections::VecDeque<CachedMap>,
+    failed: BTreeSet<String>,
+}
+impl MapCache {
+    /// The entry of `path`, now the most recently used.
+    fn touch(&mut self, path: &str) -> Option<&CachedMap> {
+        let at = self.entries.iter().position(|entry| entry.path == path)?;
+        let entry = self.entries.remove(at)?;
+        self.entries.push_back(entry);
+        self.entries.back()
+    }
+    fn insert(&mut self, entry: CachedMap) {
+        self.entries.retain(|held| held.path != entry.path);
+        if self.entries.len() == MAP_CACHE_CAPACITY {
+            self.entries.pop_front();
+        }
+        self.failed.remove(&entry.path);
+        self.entries.push_back(entry);
+    }
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.failed.clear();
+    }
+}
+/// The cache key of a map path: its canonical VFS form.
+fn map_key(path: &str) -> String {
+    VfsPath::new(path).map_or_else(|_| path.to_owned(), |path| path.as_str().to_owned())
 }
 /// Decoded frames kept at once; past it the frame cache starts over (the
 /// frames callers hold stay valid).
@@ -301,6 +363,8 @@ pub struct VfsWorldAssets {
     /// SPEC-024a Revision 7: the `[[readers]]` definitions, parsed and
     /// checked at launch, by id.
     readers: BTreeMap<String, crate::ui::reader::RegisteredReader>,
+    /// SPEC-025 §5 the parsed-map prefetch cache.
+    map_cache: RefCell<MapCache>,
 }
 impl VfsWorldAssets {
     pub fn new(vfs: Arc<dyn Vfs>, language: &str) -> Result<Self, WorldError> {
@@ -339,6 +403,7 @@ impl VfsWorldAssets {
             tile_remaps: BTreeMap::new(),
             art_noted: std::cell::Cell::new(false),
             readers: BTreeMap::new(),
+            map_cache: RefCell::new(MapCache::default()),
         }
         .with_registry()
     }
@@ -606,6 +671,14 @@ impl VfsWorldAssets {
             stem: stem.into(),
             counts,
         })
+    }
+    /// A map file's bytes parsed in the current game's layout, with the
+    /// layers' registered prototypes.
+    fn parse_map(&self, bytes: &[u8]) -> Result<MapFile, WorldError> {
+        let game = self.game.get();
+        let prototypes = LocalPrototypeCatalog::for_game(&*self.vfs, game)
+            .with_registered(self.registry.protos().cloned());
+        Ok(MapFile::parse_for(bytes, &prototypes, game)?)
     }
     /// What the mod layers register.
     pub fn registry(&self) -> &ModRegistry {
@@ -976,6 +1049,9 @@ impl WorldAssets for VfsWorldAssets {
         };
         let path = path.as_str();
         let same = |key: &String| VfsPath::new(key).is_ok_and(|key| key.as_str() == path);
+        // SPEC-025 §5.3: a change of the served files empties the map
+        // prefetch cache.
+        self.map_cache.borrow_mut().clear();
         let mut files = self.virtual_files.borrow_mut();
         match bytes {
             Some(bytes) => {
@@ -1290,11 +1366,58 @@ impl WorldAssets for VfsWorldAssets {
     /// The requested stream only: SPEC-014 §3.35 saved copies come from the
     /// working map set the host keeps in memory, never from a stray
     /// `<stem>.sav` beside the data files.
+    /// SPEC-025 §5.2: a prefetched parse of the same bytes is handed out
+    /// as a copy, which equals a fresh parse.
     fn map(&self, path: &str) -> Result<MapFile, WorldError> {
-        let game = self.game.get();
-        let prototypes = LocalPrototypeCatalog::for_game(&*self.vfs, game)
-            .with_registered(self.registry.protos().cloned());
-        Ok(MapFile::parse_for(&self.read(path)?, &prototypes, game)?)
+        let bytes = self.read(path)?;
+        if let Some(entry) = self.map_cache.borrow_mut().touch(&map_key(path))
+            && entry.bytes == bytes
+        {
+            return Ok((*entry.map).clone());
+        }
+        self.parse_map(&bytes)
+    }
+    fn mod_registry(&self) -> Option<&ModRegistry> {
+        Some(&self.registry)
+    }
+    fn cached_map(&self, path: &str) -> Option<Arc<MapFile>> {
+        self.map_cache
+            .borrow_mut()
+            .touch(&map_key(path))
+            .map(|entry| entry.map.clone())
+    }
+    fn prefetch_map(&self, path: &str) -> Result<bool, WorldError> {
+        let key = map_key(path);
+        {
+            let mut cache = self.map_cache.borrow_mut();
+            if cache.touch(&key).is_some() {
+                return Ok(true);
+            }
+            if cache.failed.contains(&key) {
+                return Ok(false);
+            }
+        }
+        match self
+            .read(path)
+            .and_then(|bytes| Ok((self.parse_map(&bytes)?, bytes)))
+        {
+            Ok((map, bytes)) => {
+                self.map_cache.borrow_mut().insert(CachedMap {
+                    path: key,
+                    bytes,
+                    map: Arc::new(map),
+                });
+                Ok(true)
+            }
+            Err(error) => {
+                let mut cache = self.map_cache.borrow_mut();
+                if cache.failed.len() >= FAILURE_CACHE_LIMIT {
+                    cache.failed.clear();
+                }
+                cache.failed.insert(key);
+                Err(error)
+            }
+        }
     }
     /// SPEC-008 §3.10: a name is matched against `map.msg` 0-65 (uppercased,
     /// `.SAV` read as `.MAP`); an unlisted name, or one of 16 or more bytes
@@ -1347,6 +1470,8 @@ impl WorldAssets for VfsWorldAssets {
             self.prototypes.borrow_mut().clear();
             self.programs.borrow_mut().clear();
             self.mod_scripts.borrow_mut().clear();
+            // SPEC-025 §5.3: prefetched maps were read in its layouts.
+            self.map_cache.borrow_mut().clear();
         }
     }
     fn set_enhanced_scripts(&self, enabled: bool) {

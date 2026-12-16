@@ -27,6 +27,8 @@ pub mod manifest_dialogue;
 pub mod movie;
 #[path = "../../../tests/fixtures/spec024a/reader.rs"]
 pub mod reader;
+#[path = "../../../tests/fixtures/seamless/support.rs"]
+pub mod seamless;
 #[path = "../../../tests/fixtures/sound/support.rs"]
 pub mod sound;
 #[path = "../../../tests/fixtures/state/support.rs"]

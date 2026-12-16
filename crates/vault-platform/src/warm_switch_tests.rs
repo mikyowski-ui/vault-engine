@@ -217,6 +217,7 @@ fn spec020_a_cancelled_selector_changes_nothing() {
     shell.record(InputCommand::Scaling {
         aspect_fit: true,
         reader_text_scale: None,
+        seamless_preload: None,
     });
     assert_eq!(written.text(), log, "no record");
     std::thread::sleep(Duration::from_millis(60));

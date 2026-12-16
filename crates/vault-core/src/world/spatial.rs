@@ -265,6 +265,7 @@ impl WorldState {
                 self.combat_state.flags |= crate::critical::state::END_REQUESTED;
             }
             self.pending_transition = Some(transition);
+            self.grid_request = Some(transition);
         }
     }
     /// SPEC-006 §3.5: a later change of the current elevation requests a map

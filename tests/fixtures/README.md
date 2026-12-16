@@ -41,6 +41,8 @@ All files here were authored for Vault Engine. None contain original game assets
 - `spec013/`: an armed explosive dropped beside a scripted door, under both profiles.
 - `spec019/`: the loot window's rectangles under both profiles.
 - `spec020/`: the boot decision, the warm switch's cases and the hotkey hints.
+- `seamless/`: SPEC-025's overland layer: four synthetic 200 by 200 maps in a 2 by 2 grid,
+  registered by `[[maps]]`, joined by `[[seamless_edges]]` rows and exit-grid lines.
 
 Tests copy loose fixtures into temporary directories when exercising namespace
 changes, collisions, or symlink attacks. The committed fixture directory is never

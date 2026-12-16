@@ -1152,6 +1152,51 @@ file = "data/mymod/towns.patch.txt"
   `vault_fixtures::state::write_cam_demo_mod` ships the camera demo this way,
   leaving `scripts.lst` untouched.
 
+**Seamless edges (SPEC-025).** A layer can join registered maps edge to edge so
+the player walks from one to the next without the camera jumping:
+
+```toml
+[[seamless_edges]]
+from_map = 700          # this map and elevation...
+from_elevation = 0
+side = "north"          # north (screen top), south, east (right), west (left)
+to_map = 701            # ...continues into this one
+to_elevation = 0
+axis_offset = 0         # optional; shift along the shared border (use even values)
+arrival_inset = 2       # optional; hexes inside the target's border
+preload_margin = 18     # optional; prefetch distance from the border
+skirt_hexes = 12        # optional; neighbour floor drawn beyond the border, 0 off
+```
+
+- **The crossing.** The map still needs exit grids along its border. When the
+  player walks onto one whose destination matches a row, the crossing is
+  seamless: with target hex 0 the player arrives at the matching place on the
+  other map (`arrival_inset` hexes inside its opposite border, snapped to a
+  free hex within 4 steps), keeps their facing, and the party follows. The
+  enhanced camera keeps its zoom and its offset from the player; the Vanilla
+  camera centres on the player as on every step. Scripts, saves and combat
+  work as for any exit grid: `map_exit_p_proc` runs and the map is saved,
+  and in combat the crossing waits. A script's `load_map`, an elevator or a
+  teleport is never seamless.
+- **Layout.** Neighbours sit 110 hexes apart north to south and 112 east to
+  west, so a map's inside border lines up with its neighbour's.
+- **Rules.** `side` must be one of the four names, a row may not lead to its
+  own map and elevation, and a layer may not declare one (map, elevation,
+  side) twice. A higher layer's row replaces a lower one's. A row naming a
+  map the session cannot resolve is ignored with one log line.
+- **`seamless_preload`** in `vault-engine.toml` (`true`, the default, or
+  `false`): when the player comes within `preload_margin` of an edge, the
+  neighbour map is parsed and its floor art decoded on that frame (one map
+  per frame), so the crossing itself does less work, and up to `skirt_hexes`
+  of the neighbour's floor are drawn, unlit, beyond the border where the
+  current map's own floor is blank. It never changes the game state or saves.
+  A replay log carries it only when it is off.
+- **Limits.** A `[[maps]]` file name longer than 8 characters before `.map`
+  cannot be saved; it is reported at setup. Registered maps have no automap
+  (the Fallout 1 automap table holds maps 0 to 65), and the Fallout 1 world
+  map keeps its fixed size. A layer of 1,200 registered maps loads, crosses
+  and saves.
+
 **Readers.** A `[[readers]]` row registers a document or a terminal that a
 script opens with `mod_reader_open`, and makes its layer scripted:
 

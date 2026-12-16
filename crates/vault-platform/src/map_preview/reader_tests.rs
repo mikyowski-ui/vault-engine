@@ -1188,6 +1188,7 @@ impl Recorder {
             InputCommand::Scaling {
                 aspect_fit: false,
                 reader_text_scale,
+                seamless_preload: None,
             },
             crate::input::mod_stack_record(&session),
         ]
@@ -1338,6 +1339,7 @@ fn reader_text_scale_is_logged_with_the_scaling_record() {
         let command = InputCommand::Scaling {
             aspect_fit: true,
             reader_text_scale: scale,
+            seamless_preload: None,
         };
         crate::input::write_command(&mut line, &mut ids, &command).unwrap();
         String::from_utf8(line).unwrap()

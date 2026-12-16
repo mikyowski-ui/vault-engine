@@ -549,6 +549,8 @@ pub(crate) struct WorldOptions {
     pub sfall_files: Option<PathBuf>,
     /// `reader_text_scale` (1 or 2).
     pub reader_text_scale: u8,
+    /// `seamless_preload` (default on).
+    pub seamless_preload: bool,
 }
 
 impl WorldOptions {
@@ -568,6 +570,7 @@ impl WorldOptions {
         world.debug_session = self.debug_session;
         world.set_scene_renderer(self.renderer);
         world.set_reader_text_scale(self.reader_text_scale);
+        world.set_seamless_preload(self.seamless_preload);
         if let Some(root) = self.sfall_files {
             world.host.set_sfall_ini_files(Box::new(FolderIni { root }));
         }

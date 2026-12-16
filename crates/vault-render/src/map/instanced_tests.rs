@@ -345,6 +345,7 @@ pub(super) fn scene_of<'a>(
         overscan: options.overscan,
         highlight: None,
         backdrop: None,
+        skirts: &[],
     }
 }
 
@@ -909,6 +910,7 @@ fn corpus_parity(label: &str, corpus: &Corpus, path: &str, gpu: &mut Option<GpuE
             overscan,
             highlight: None,
             backdrop: None,
+            skirts: &[],
         };
         drawn += parity(
             &format!("{label} {name}"),

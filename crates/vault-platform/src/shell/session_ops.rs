@@ -45,9 +45,15 @@ impl Shell {
             .as_ref()
             .map(|session| session.reader_text_scale())
             .filter(|scale| *scale != 1);
+        let seamless_preload = self
+            .session
+            .as_ref()
+            .map(|session| session.seamless_preload())
+            .filter(|preload| !*preload);
         self.record(InputCommand::Scaling {
             aspect_fit,
             reader_text_scale,
+            seamless_preload,
         });
     }
     /// An enhanced session's settings reach the log after the surface and

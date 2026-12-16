@@ -214,6 +214,9 @@ pub struct WorldHost<A: WorldAssets = Box<dyn WorldAssets>> {
     /// SPEC-024a Revision 7: the open reader and the reader words' state.
     /// UI state: never saved, outside every hash.
     pub(crate) reader: crate::host_reader::ReaderHost,
+    /// SPEC-025 §7: whether the session's mod-map rows were checked (once,
+    /// on the first tick). Never saved, outside every hash.
+    pub(crate) mod_maps_checked: bool,
 }
 impl<T: WorldAssets + ?Sized> WorldAssets for Box<T> {
     fn prototype(&self, pid: u32) -> Result<std::sync::Arc<vault_formats::Prototype>, WorldError> {
@@ -368,6 +371,15 @@ impl<T: WorldAssets + ?Sized> WorldAssets for Box<T> {
     fn reader_ids(&self) -> Vec<String> {
         (**self).reader_ids()
     }
+    fn mod_registry(&self) -> Option<&vault_formats::mod_manifest::ModRegistry> {
+        (**self).mod_registry()
+    }
+    fn cached_map(&self, path: &str) -> Option<std::sync::Arc<vault_formats::MapFile>> {
+        (**self).cached_map(path)
+    }
+    fn prefetch_map(&self, path: &str) -> Result<bool, WorldError> {
+        (**self).prefetch_map(path)
+    }
 }
 impl<A: WorldAssets> WorldHost<A> {
     /// Append to the world's event log, which stays bounded.
@@ -432,6 +444,7 @@ impl<A: WorldAssets> WorldHost<A> {
             models: Default::default(),
             first_view: None,
             reader: Default::default(),
+            mod_maps_checked: false,
         }
     }
     /// SPEC-008 §3.10 a music request: the track is recorded as the last
@@ -1719,6 +1732,10 @@ impl<A: WorldAssets> WorldHost<A> {
     pub fn tick(&mut self, now_ms: u64) -> Result<bool, WorldError> {
         self.world.elapsed_ms = now_ms;
         self.sfall_setup_if_due();
+        // SPEC-025 §7: the mod-map rows' diagnostics, once.
+        if !self.mod_maps_checked {
+            self.check_mod_maps();
+        }
         // SPEC-014 §3.28: animation resumes where a pause left it.
         self.resume_background(now_ms);
         // Asset load problems that did not stop a load (SPEC-002 §3.5).

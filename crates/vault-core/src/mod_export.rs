@@ -4,7 +4,8 @@
 //! opcode range, such as the camera demo's, and everything the mod layers
 //! register ([`ModRegistry`]) with the registrations themselves, the
 //! `[[art]]`, `[[protos]]` and `[[tile_remap]]` rows of SPEC-024a §2.4 and
-//! the `[[readers]]` rows of SPEC-024a §2.6 included. Engine extension, not
+//! the `[[readers]]` rows of SPEC-024a §2.6 and the `[[seamless_edges]]`
+//! rows of SPEC-025 §2 included. Engine extension, not
 //! part of any specification.
 use crate::tables::Table;
 use std::collections::BTreeMap;
@@ -12,8 +13,9 @@ use vault_formats::{
     Vfs, VfsError,
     fid::ART_DIRECTORIES,
     mod_manifest::{
-        ArtRegistration, MapRegistration, ModRegistry, PROTO_CATEGORIES, PatchRegistration,
-        ProtoRegistration, ReaderRegistration, ScriptRegistration, TileRemapRegistration,
+        ArtRegistration, EdgeSide, MapRegistration, ModRegistry, PROTO_CATEGORIES,
+        PatchRegistration, ProtoRegistration, ReaderRegistration, ScriptRegistration, SeamlessEdge,
+        TileRemapRegistration,
     },
     reader::ReaderDefinition,
 };
@@ -35,11 +37,15 @@ pub struct Setup {
     pub tile_remaps: BTreeMap<String, TileRemapRegistration>,
     /// `[[readers]]` rows by reader id.
     pub readers: BTreeMap<String, ReaderRegistration>,
+    /// `[[seamless_edges]]` rows by (`from_map`, `from_elevation`, `side`),
+    /// as the merged registry keys them (SPEC-025 §2.2).
+    pub seamless_edges: BTreeMap<(u32, u8, EdgeSide), SeamlessEdge>,
 }
 
 impl Setup {
     /// `other` over this one: its files, scripts, maps, art and prototype
-    /// rows, tile remaps and readers win a path, row, number, map or id;
+    /// rows, tile remaps, readers and seamless edges win a path, row,
+    /// number, map, id or edge key;
     /// its patches follow (a later patch wins a record).
     pub fn merge(&mut self, other: Setup) {
         self.files.extend(other.files);
@@ -49,6 +55,7 @@ impl Setup {
         self.protos.extend(other.protos);
         self.tile_remaps.extend(other.tile_remaps);
         self.readers.extend(other.readers);
+        self.seamless_edges.extend(other.seamless_edges);
         for patch in other.patches {
             if !self.patches.contains(&patch) {
                 self.patches.push(patch);
@@ -172,6 +179,7 @@ pub fn setup(vfs: &dyn Vfs) -> Result<Setup, VfsError> {
     }
     setup.tile_remaps = registry.tile_remaps;
     setup.readers = registry.readers;
+    setup.seamless_edges = registry.seamless_edges;
     Ok(setup)
 }
 
@@ -355,5 +363,63 @@ mod tests {
         let mut merged = Setup::default();
         merged.merge(found.clone());
         assert_eq!(merged, found);
+    }
+
+    /// SPEC-025 §2: the merged `[[seamless_edges]]` rows travel with the
+    /// setup, a later setup's row replaces an earlier one's with the same
+    /// key, and a written mod folder's manifest holds them.
+    #[test]
+    fn the_setup_carries_seamless_edges() {
+        let dir = tempfile::tempdir().unwrap();
+        vault_fixtures::state::write_corpus(dir.path());
+        vault_fixtures::campaign::write_campaign(
+            dir.path(),
+            vault_fixtures::campaign::Edition::Fallout1,
+        );
+        let overland = vault_fixtures::seamless::write_overland(dir.path(), false, "");
+        let base: std::sync::Arc<dyn Vfs> =
+            std::sync::Arc::new(LocalDirProvider::mount(dir.path()).unwrap());
+        let loose = LocalDirProvider::mount(dir.path().join(&overland.layer)).unwrap();
+        let layer = vault_formats::ModLayer::new("overland", Some(loose), None, None);
+        let vfs = vault_formats::LayeredVfs::new(base, vec![layer]);
+        let found = setup(&vfs).unwrap();
+        let edges: Vec<SeamlessEdge> = found.seamless_edges.values().copied().collect();
+        let declared = std::fs::read_to_string(overland.layer.join("vault-mod.toml")).unwrap();
+        let mut expected = vault_formats::mod_manifest::ModManifest::parse(&declared)
+            .unwrap()
+            .seamless_edges;
+        expected.sort_by_key(|edge| edge.key());
+        assert_eq!(expected.len(), 8);
+        assert_eq!(edges, expected);
+        for (key, edge) in &found.seamless_edges {
+            assert_eq!(*key, edge.key());
+        }
+        // A higher setup's row replaces the lower one's with the same key.
+        let first = expected[0];
+        let replaced = SeamlessEdge {
+            to_map: 705,
+            axis_offset: 4,
+            ..first
+        };
+        let mut higher = Setup::default();
+        higher.seamless_edges.insert(replaced.key(), replaced);
+        let mut merged = found.clone();
+        merged.merge(higher.clone());
+        assert_eq!(merged.seamless_edges[&first.key()], replaced);
+        assert_eq!(merged.seamless_edges.len(), expected.len());
+        let mut lower_wins = higher;
+        lower_wins.merge(found.clone());
+        assert_eq!(lower_wins.seamless_edges[&first.key()], first);
+        // Written out, the manifest reads back with the same rows.
+        let manifest = vault_formats::mod_manifest::ModManifest {
+            name: "overland-export".into(),
+            seamless_edges: merged.seamless_edges.values().copied().collect(),
+            ..Default::default()
+        };
+        let out = dir.path().join("export");
+        vault_formats::mod_manifest::write_mod_folder(&out, &manifest, &[]).unwrap();
+        let text = std::fs::read_to_string(out.join("vault-mod.toml")).unwrap();
+        let read = vault_formats::mod_manifest::ModManifest::parse(&text).unwrap();
+        assert_eq!(read.seamless_edges, manifest.seamless_edges);
     }
 }

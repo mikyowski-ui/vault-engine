@@ -1480,6 +1480,11 @@ impl MapPreview {
         let player = self.player_point();
         let camera_hex = self.host.world.camera_hex;
         let floor = floor_extent(&self.host.world.map, self.host.world.elevation as usize);
+        // Owner brief `docs/seamless-overland-edges.md` §3.5: a seamless
+        // crossing onto this map (its effect is drained after this tick)
+        // keeps the camera's place relative to the player, its zoom and its
+        // following, instead of centring on the player.
+        let seamless = self.seamless_crossing_pending();
         let Some(enhanced) = self.unlocked_mut() else {
             return false;
         };
@@ -1489,7 +1494,15 @@ impl MapPreview {
         enhanced.region = region;
         enhanced.region_key = Some(key);
         enhanced.floor_area = floor;
-        if moved {
+        if moved
+            && seamless
+            && let Some(player) = player
+        {
+            enhanced.camera.carry_across(player);
+            enhanced.synced_hex = camera_hex;
+            // The kept dimmed canvas shows the old map.
+            enhanced.frozen = None;
+        } else if moved {
             if let Some(player) = player {
                 enhanced.camera.snap(player);
             }

@@ -245,6 +245,17 @@ synthetic manifests, layers, head art, programs and speech only.
 | SPEC-024a | 8 | `good_fidgets`, `neutral_fidgets` and `bad_fidgets` on an `[[art]]` row of category `heads`, 0 to 15 and 0 when absent, drawn and named as a listed head's (section 2.4.1), and vectors F1 to F12 (section 9.8) | D-70 to D-73 |
 | SPEC-010 | 2, Decision D-29's row only | D-29 now points at SPEC-024a section 2.4.1; a row without the keys keeps counts of 0 | SPEC-024a D-70 |
 
+Engine Wave 2B-3, of 2026-12-15, was built the same way, from the owner's brief
+`docs/seamless-overland-edges.md`, taking the brief's stated defaults. The brief was
+written on the owner's side and checked before use: it holds no source path, no
+40-character hash and no code listing. Its tests use synthetic layers, maps and
+programs only (`tests/fixtures/seamless/`).
+
+| Spec | Revision | What it records | Decisions |
+| --- | --- | --- | --- |
+| SPEC-025 | 1 (new) | `[[seamless_edges]]` rows, sides and displacement, the seamless crossing from an exit grid, arrival and snapping, the parsed-map cache, map-count headroom and known limits, and the platform's camera continuity, prefetch trigger and border skirt (section 8) | D-1 to D-22 |
+| SPEC-013, SPEC-024a | one cross-reference line each | Point at SPEC-025; no rule changes | none |
+
 **Which text is canonical (owner instruction, 2026-12-01).** Since the Team A/B split
 ended on 2026-11-01, the specs in `specs/approved/` of this repository are the canonical
 ones. A research-vault revision no longer supersedes them by arriving: it replaces a

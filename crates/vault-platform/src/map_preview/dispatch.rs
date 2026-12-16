@@ -675,8 +675,12 @@ impl MapPreview {
         if local_map && !world_ticked {
             self.host.pause_background(world_now);
         }
+        // Brief `docs/seamless-overland-edges.md` §4: after the world step,
+        // a neighbour the player has come near is preloaded (synchronously,
+        // so the frame it shows in is the same in every run).
+        let preloaded = world_ticked && self.seamless_tick();
         let mut changed = match screen {
-            Ok(changed) => changed | crosshair,
+            Ok(changed) => changed | crosshair | preloaded,
             Err(error) => {
                 self.status = error.to_string().into_bytes();
                 tracing::warn!(%error,"world update failed");

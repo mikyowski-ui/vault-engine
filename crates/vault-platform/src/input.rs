@@ -105,6 +105,12 @@ pub enum InputCommand {
         /// other log is unchanged and reads as 1.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reader_text_scale: Option<u8>,
+        /// The settings' `seamless_preload` (owner brief
+        /// `docs/seamless-overland-edges.md` §4), so a replay preloads and
+        /// draws border skirts as the desktop did: written only when off,
+        /// so every other log is unchanged and reads as on.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seamless_preload: Option<bool>,
     },
     /// The `enhanced` preset's presentation settings: logged after the
     /// surface and scaling when an enhanced session starts, and on every

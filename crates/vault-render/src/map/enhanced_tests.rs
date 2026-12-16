@@ -208,6 +208,7 @@ fn render_with(
         overscan: false,
         highlight: None,
         backdrop: None,
+        skirts: &[],
     };
     draw_map_scene(&mut image, &map, &objects, view, &art, layers).unwrap();
     image

@@ -67,6 +67,7 @@ pub mod queue;
 pub mod rng;
 pub mod roof;
 pub mod routing;
+pub mod seamless;
 pub mod sequence;
 pub mod sfall;
 pub mod sfall_ini;
@@ -196,6 +197,8 @@ mod roof_tests;
 mod script_cycle_tests;
 #[cfg(test)]
 mod script_request_tests;
+#[cfg(test)]
+mod seamless_tests;
 #[cfg(test)]
 mod self_stop_tests;
 #[cfg(test)]

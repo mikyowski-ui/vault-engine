@@ -919,6 +919,8 @@ Example: an exit grid on map A leads to hex 12345, elevation 0 of map B. Map B's
 
 **Party following.** On an elevation change, each visible party member other than the player is placed around the player's new hex by the placement rule with starting radius 2: in practice successive members fill successive free neighbors in NE through NW order. On a map change, members travel with the map save and load and are placed the same way. The elevator code itself moves only the player. `[Must-match]`
 
+**Seamless edges.** A mod layer's `[[seamless_edges]]` rows make some exit-grid crossings seamless; SPEC-025 gives them, and every transition without such a row is as above.
+
 ### 3.23 Ladders and Stairs
 
 Ladder and stairs instances store packed destination words (SPEC-003), but no engine code reads them. Every actual move or map change is performed by the object's `use_p_proc` script, so the script decides between "same map" and "other map". `[Must-match]`

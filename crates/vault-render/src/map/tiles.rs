@@ -46,7 +46,7 @@ pub fn render_floor(
     view: MapView,
     art: &impl MapArt,
 ) -> Result<IndexedImage, MapRenderError> {
-    render_floor_recorded(map, view, art, None, None)
+    render_floor_recorded(map, view, art, None, &[], None)
 }
 
 /// The floor squares of the view (SPEC-003 §2.8) under the SPEC-014 §3.44
@@ -58,20 +58,24 @@ pub fn render_floor_lit(
     art: &impl MapArt,
     light: MapLight,
 ) -> Result<IndexedImage, MapRenderError> {
-    render_floor_recorded(map, view, art, Some(light), None)
+    render_floor_recorded(map, view, art, Some(light), &[], None)
 }
 
 /// [`render_floor_lit`] (with a light) or [`render_floor`] (without),
-/// logging each drawn square to `record` (SPEC-022 §3.4 order parity).
+/// over the border `skirts` (none: the canvas starts at index 0, as
+/// always), logging each drawn square to `record` (SPEC-022 §3.4 order
+/// parity; the skirts are part of the starting canvas, not logged).
 pub(super) fn render_floor_recorded(
     map: &MapFile,
     view: MapView,
     art: &impl MapArt,
     light: Option<MapLight>,
+    skirts: &[BorderSkirt],
     mut record: Option<&mut dyn FnMut(DrawRecord)>,
 ) -> Result<IndexedImage, MapRenderError> {
     check_floor_view(view)?;
     let mut image = IndexedImage::new(view.width, view.height)?;
+    draw_skirts(&mut image, view, skirts);
     let mut floor_light = light.map(FloorLight::new);
     for (rank, frame, corner) in floor_squares(map, view, art) {
         let drawn = match &mut floor_light {
@@ -134,6 +138,91 @@ pub(super) fn floor_squares<'a, A: MapArt>(
             let (frame, _) = art.frame(Category::Tile, u32::from(tile.floor()), 0, 0)?;
             Some((rank as u32, frame, corner))
         })
+}
+
+/// Owner brief `docs/seamless-overland-edges.md` §5 (engine extension): a
+/// neighbour map's floor drawn under a refresh, in the strip beyond one
+/// border of the current map, so the view shows no black void before a
+/// seamless crossing. Drawn unlit, before every square of the current map
+/// (which draws over it), on both render paths alike.
+#[derive(Clone, Copy)]
+pub struct BorderSkirt<'a> {
+    /// The neighbour map.
+    pub map: &'a MapFile,
+    /// The neighbour's elevation whose floor is drawn (0 to 2; any other
+    /// value draws nothing).
+    pub elevation: u8,
+    /// The neighbour's tile art, by its own tile indexes.
+    pub art: &'a dyn MapArt,
+    /// The neighbour grid's origin relative to the view's
+    /// ([`hex_displacement_pixels`] of the neighbour's displacement).
+    pub offset: [i64; 2],
+    /// One flag per neighbour square 0-9999: whether it is in the strip.
+    /// A square without a flag is not drawn.
+    pub squares: &'a [bool],
+}
+
+/// The pixel offset of a grid displaced by `columns` and `rows` hexes:
+/// where the hex at column `c`, row `r` of the displaced grid draws,
+/// relative to the hex at (`c - columns`, `r - rows`) of this one, by the
+/// SPEC-003 projection extended past the 200-by-200 grid. Exact for every
+/// hex when `columns` is even; an odd `columns` flips the column parity, so
+/// the offset is the one of even columns (the squares, two hexes wide,
+/// cannot line up across such a seam).
+pub fn hex_displacement_pixels(columns: i32, rows: i32) -> [i64; 2] {
+    let project = |column: i64, row: i64| {
+        let h = 199 - column;
+        [
+            48 * h.div_euclid(2) + 32 * h.rem_euclid(2) + 16 * row,
+            -12 * h.div_euclid(2) + 12 * row,
+        ]
+    };
+    let base = project(0, 0);
+    let moved = project(i64::from(columns), i64::from(rows));
+    [moved[0] - base[0], moved[1] - base[1]]
+}
+
+/// Draw `skirts` (in order) on `image`, unlit: each flagged square of the
+/// neighbour's elevation with art, at its corner in the neighbour's
+/// displaced grid. Hidden squares and squares without art draw nothing,
+/// as on the current map's floor.
+pub(super) fn draw_skirts(image: &mut IndexedImage, view: MapView, skirts: &[BorderSkirt]) {
+    for skirt in skirts {
+        if skirt.elevation > 2 {
+            continue;
+        }
+        let origin = [
+            view.grid.origin[0].saturating_add(skirt.offset[0]),
+            view.grid.origin[1].saturating_add(skirt.offset[1]),
+        ];
+        if origin.iter().any(|value| i32::try_from(*value).is_err()) {
+            continue;
+        }
+        for (index, offset) in square_order() {
+            if !skirt.squares.get(*index as usize).copied().unwrap_or(false) {
+                continue;
+            }
+            let corner = corner(origin, *offset);
+            if beyond(view, corner) {
+                continue;
+            }
+            let Some(tile) = skirt
+                .map
+                .tile(usize::from(skirt.elevation), *index as usize)
+            else {
+                continue;
+            };
+            if tile.floor_hidden() {
+                continue;
+            }
+            if let Some((frame, _)) = skirt
+                .art
+                .frame(Category::Tile, u32::from(tile.floor()), 0, 0)
+            {
+                image.blit(frame, corner);
+            }
+        }
+    }
 }
 
 /// A square whose corner lies past the right or bottom edge draws nothing.
