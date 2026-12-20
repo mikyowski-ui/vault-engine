@@ -373,3 +373,6 @@ fn a_log_without_a_fight_prints_no_fights() {
     let json = serde_json::to_string(&report).unwrap();
     assert!(!json.contains("fights"), "{json}");
 }
+
+#[path = "replay_fight_scale_tests.rs"]
+mod scale;
