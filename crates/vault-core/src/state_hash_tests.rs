@@ -129,6 +129,7 @@ impl Model {
             gvars: self.gvars.clone(),
             mvars: self.mvars.clone(),
             lvars: self.lvars.clone(),
+            sleepers: Vec::new(),
         }
     }
 }

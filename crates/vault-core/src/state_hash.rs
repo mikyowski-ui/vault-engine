@@ -39,6 +39,8 @@ pub const FNV_PRIME: u64 = 0x0000_0100_0000_01B3;
 pub const WORLD_MAGIC: [u8; 4] = *b"VSH1";
 /// The combat stream's magic, revision 1.
 pub const COMBAT_MAGIC: [u8; 4] = *b"VCH1";
+/// SPEC-021 Revision 8 §2.9: the tag of the optional sleepers part.
+pub const SLEEP_TAG: [u8; 4] = *b"SLEP";
 
 /// Streaming FNV-1a 64 (SPEC-021 §2.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -190,6 +192,10 @@ pub struct StateSnapshot {
     pub gvars: Option<Vec<i32>>,
     pub mvars: Option<Vec<i32>>,
     pub lvars: Vec<LvarSlice>,
+    /// SPEC-021 Revision 8 §2.9: the handles of the loaded map's sleeping
+    /// critters (SPEC-024a Revision 11 §7.8); the `SLEP` part is written
+    /// only when this is not empty.
+    pub sleepers: Vec<Handle>,
 }
 
 /// Where encoded bytes go: a buffer, or straight into the hash.
@@ -334,6 +340,19 @@ impl<S: Sink> Encoder<'_, S> {
         for slice in slices {
             self.u32(slice.script);
             self.i32s(&slice.values);
+        }
+        // SPEC-021 Revision 8 §2.9: the optional sleepers part, absent (no
+        // bytes at all) when no critter sleeps, so every earlier stream
+        // keeps its bytes.
+        if !snapshot.sleepers.is_empty() {
+            self.tag(&SLEEP_TAG);
+            let mut sleepers = snapshot.sleepers.clone();
+            sleepers.sort_unstable();
+            sleepers.dedup();
+            self.count(sleepers.len());
+            for handle in sleepers {
+                self.handle(handle);
+            }
         }
     }
     fn combat_stream(&mut self, combat: Option<&CombatRecord>) {
@@ -480,7 +499,17 @@ impl WorldState {
                 })
             })
             .collect();
+        let sleepers = if self.sleepers.is_empty() {
+            Vec::new()
+        } else {
+            self.entities
+                .iter()
+                .filter(|(_, object)| object.alive() && self.object_sleeping(object))
+                .map(|(key, _)| Handle::of(key))
+                .collect()
+        };
         StateSnapshot {
+            sleepers,
             entities,
             rng: RngRecord::from(self.rng.state()),
             combat: self.combat_record(),

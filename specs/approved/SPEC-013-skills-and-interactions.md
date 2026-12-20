@@ -71,6 +71,7 @@ Evidence areas in reference revision R1 (source file paths and line ranges are w
 
 - **R1-rev9 (2026-11-01, Team A).** On the owner's brief, section 3.10: under `fallout2`, a timed explosive damages every living critter within 3 hexes, and object scripts learn the damage type. Under `fallout1`, every rule stands. See Decisions at the end of this spec, and `tests/fixtures/spec013/`.
 
+- **R1-rev11 (2026-12-20, engine extension).** SPEC-024a Revision 11's sleeping critters: new section 3.26. A sleeping victim is robbed in steal mode with the knocked-down +20; a caught thief wakes it; a click talks to a sleeper without waking it, or wakes it when it has no `talk_p_proc`, and never loots it. A session in which no critter sleeps is unchanged. Decisions D-14 to D-17. Provenance: the implementing side, 2026-12-20, the owner's brief "sleeping critters" (owner decision of 2026-12-20). Sources: the project's own approved specs and the owner's brief. No decompilation, disassembly, re-implementation source or game asset was used; no source path, no 40-character hexadecimal string and no code listing was added.
 - **R1-rev10 (2026-11-01, Team A).** On the owner's brief, section 3.10: the blast radius and fixed parameter 6 hold under both profiles and both presets, and a scripted explosion's notice passes 6 too. This deliberately leaves R1 under `fallout1`. See Decisions at the end of this spec.
 
 ## 2. Binary Layout / Data Format (Byte Offset Tables)
@@ -997,6 +998,16 @@ There is no other route. The book's own script gets no `use_p_proc` call on this
 
 A book draws no random numbers and grants no experience.
 
+### 3.26 Sleeping Critters (R1-rev11)
+
+`[Must-match]` For a critter that SPEC-024a section 7.8 has put to sleep:
+
+1. **Steal.** It is still an active critter for section 3.9's steal mode (sleeping sets no combat-result flag), so a steal opens the steal window, not a loot window. The section 3.9 check counts it as knocked out or knocked down: add 20 (D-14).
+2. **Caught.** A steal that is caught wakes the victim first (with SPEC-007 section 3.11.7's stand-up), then the existing failed-steal reaction runs unchanged (D-15).
+3. **Talk click.** Outside combat, a talk click on a sleeper whose script has `talk_p_proc` runs it, and the sleeper keeps sleeping. A sleeper with no script, or whose loaded program has no `talk_p_proc`, wakes instead and no dialogue opens. A script whose program is not yet loaded is given the talk, which loads it (D-16).
+4. **Never looted by a click.** Outside combat, a use click on a sleeper, or section 3.16 item 4's click on a critter it cannot talk to, is a talk click as in item 3. In combat such a click is refused. A sleeper is never opened in a loot window by a click (D-17).
+5. **Draws.** Only the steal check draws, as it always does.
+
 ## 4. Synthetic Test Fixtures (Hex / Text)
 
 These vectors are invented. Random outcomes are explicit inputs listed in draw order. Unless stated, the clock is at least 864000 ticks, so critical-upgrade draws are made.
@@ -1130,3 +1141,14 @@ Update notes (2026-11-01, R1-rev10, Team A): section 3.10's blast radius and fix
 | D-11 | A scripted explosion's notice also passes fixed parameter 6, with source 0 | Owner instruction | The brief names scripted explosions. They stay center-only for damage (D-5) |
 | D-12 | Weapon and thrown explosions get no notice | Team A default | They run none today, so the brief's "thrown" case does not arise. Adding a notice would be a new rule |
 | D-13 | The notice's target is the notified object | Team A default | The brief's script reads `target`, and the rule has to find the door there |
+
+Update notes (2026-12-20, R1-rev11, implementing side): new section 3.26, on SPEC-024a Revision 11's sleeping critters. No map, script or engine code of the reference was read.
+
+## Decisions (R1-rev11)
+
+| ID | Decision | Class | Why |
+| --- | --- | --- | --- |
+| D-14 | A sleeper is robbed in steal mode with the +20 of a knocked-down victim | Owner instruction (2026-12-20) | The brief's steal rule; a sleeper is not a corpse |
+| D-15 | A caught thief wakes the sleeper before the existing reaction | Owner instruction (2026-12-20) | The brief's steal rule |
+| D-16 | A talk click runs `talk_p_proc` without waking; with none, it wakes; an unloaded program takes the talk | Owner instruction (2026-12-20); implementing-side default for the unloaded program | The engine cannot know an unloaded program's procedures |
+| D-17 | A use click on a sleeper is a talk click out of combat and refused in combat | Implementing-side default | The brief forbids looting a sleeper by a click; section 3.16's use of a critter otherwise loots it |

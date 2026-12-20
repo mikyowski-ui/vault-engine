@@ -262,6 +262,11 @@ impl<A: WorldAssets> WorldHost<A> {
         self.building_animation = None;
         // SPEC-014 §3.27: combat start locks input until the player's turn.
         self.combat_lock.end_turn();
+        // SPEC-009 R1-rev5: sleepers near a combatant wake; the others
+        // are no candidates. The initiating defender sleeps on through the
+        // opening attack (D-3): it is attacked unaware, and wakes after it.
+        let player = self.world.player;
+        self.wake_near_combat(&[attacker, defender, player], defender);
         let elevation = self
             .world
             .get(self.world.player)
@@ -278,6 +283,7 @@ impl<A: WorldAssets> WorldHost<A> {
                 && Fid(object.raw.art_id).category() == 1
                 && object.character.is_some()
                 && !object.raw.flags.contains(BasicFlags::HIDDEN)
+                && (critter == defender || !self.world.object_sleeping(object))
             {
                 list.push(critter);
             }
@@ -363,7 +369,12 @@ impl<A: WorldAssets> WorldHost<A> {
     /// dead/knocked out; recent damage admits; otherwise its combat script
     /// runs with parameter 5: alert admits, stop/flee rejects, else an AI
     /// danger target must exist.
-    fn wants_to_join(&mut self, critter: ObjectRef, ai: &mut dyn CombatAi, invoke: bool) -> bool {
+    pub(crate) fn wants_to_join(
+        &mut self,
+        critter: ObjectRef,
+        ai: &mut dyn CombatAi,
+        invoke: bool,
+    ) -> bool {
         let player_elevation = self.world.get(self.world.player).map(|o| o.raw.elevation);
         let Some(object) = self.world.get(critter) else {
             return false;
@@ -371,6 +382,7 @@ impl<A: WorldAssets> WorldHost<A> {
         if object.raw.flags.contains(BasicFlags::HIDDEN)
             || Some(object.raw.elevation) != player_elevation
             || self.world.status(critter) & (effect::DEAD | effect::KNOCKED_OUT) != 0
+            || self.world.object_sleeping(object)
         {
             return false;
         }
@@ -492,6 +504,11 @@ impl<A: WorldAssets> WorldHost<A> {
         if self.hook_turn_start(critter, resumed) {
             self.end_turn(critter);
             return Ok(false);
+        }
+        // SPEC-009 R1-rev5 D-3: a combatant still asleep (an initiating
+        // defender whose opening attack never came) wakes before its turn.
+        if self.world.is_sleeping(critter) {
+            self.wake(critter);
         }
         if !self.world.combat_active(critter) {
             if let Some(state) = self.world.critter_state_mut(critter) {
@@ -694,6 +711,7 @@ impl<A: WorldAssets> WorldHost<A> {
         let maneuvers = self.world.critter_state(critter).map_or(0, |s| s.maneuvers);
         if maneuvers & (maneuver::STOP_ATTACKING | maneuver::FLEEING) != 0
             || self.world.status(critter) & (effect::KNOCKED_OUT | effect::DEAD) != 0
+            || self.world.is_sleeping(critter)
         {
             return true;
         }

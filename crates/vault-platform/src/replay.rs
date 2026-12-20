@@ -180,6 +180,10 @@ pub struct ReplayReport {
     /// left out of the JSON when the log has none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub saves: Vec<SaveReport>,
+    /// SPEC-021 Revision 8 §3.15 one row per `check` record, in log order;
+    /// left out of the JSON when the log has none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<CheckReport>,
 }
 
 /// SPEC-021 §3.10 what a replay does with its checkpoint stream. Without
@@ -243,6 +247,8 @@ pub struct Replay {
     fights: Vec<FightReport>,
     /// The rows of the `save` and `load` records so far.
     saves: Vec<SaveReport>,
+    /// SPEC-021 Revision 8 §3.15: the `check` rows.
+    checks: Vec<CheckReport>,
     /// `--replay-saves`: the save root the session's slots live in; `None`:
     /// the in-memory store (for the failure messages only).
     saves_dir: Option<PathBuf>,
@@ -303,6 +309,7 @@ impl Replay {
             in_fight: false,
             fights: Vec::new(),
             saves: Vec::new(),
+            checks: Vec::new(),
             saves_dir: None,
             #[cfg(test)]
             fight_hook: None,
@@ -445,6 +452,7 @@ impl Replay {
                 match record {
                     Record::Input(command) => self.apply(command)?,
                     Record::Slot { kind, slot } => self.slot_record(kind, slot)?,
+                    Record::Check { sleeping, expect } => self.check_record(sleeping, expect)?,
                 }
                 self.commands += 1;
                 if !timed && !self.stopped {
@@ -912,6 +920,7 @@ impl Replay {
             state_sha256,
             fights: self.fights,
             saves: self.saves,
+            checks: self.checks,
         })
     }
 }
@@ -1004,6 +1013,14 @@ use saves::SlotKind;
 #[cfg(test)]
 #[path = "replay_saves_tests.rs"]
 mod saves_tests;
+
+#[path = "replay_checks.rs"]
+mod checks;
+pub use checks::CheckReport;
+
+#[cfg(test)]
+#[path = "replay_checks_tests.rs"]
+mod checks_tests;
 
 #[cfg(test)]
 #[path = "replay_checkpoint_tests.rs"]

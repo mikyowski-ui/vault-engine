@@ -1146,7 +1146,7 @@ fn reader_words_are_refused_at_load_without_manifest_scripting() {
             assert!(!load(word, &set), "{word:#06x}: not scripted");
             assert!(load(word, &set.clone().with_mods(true)), "{word:#06x}");
         }
-        for word in [0x830f, 0x831f, 0x8323, 0x83ff] {
+        for word in [0x8311, 0x831f, 0x8323, 0x83ff] {
             assert!(!load(word, &set.clone().with_mods(true)), "{word:#06x}");
         }
     }

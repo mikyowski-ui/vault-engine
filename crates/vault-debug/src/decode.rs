@@ -141,9 +141,9 @@ pub fn classify_in(words: &WordSet, word: u16) -> Option<OpcodeClass> {
     }
 }
 /// [`classify_in`] for a session: its word set first, as the VM dispatches
-/// (SPEC-024b §3.2), then the enhanced range. `0x830F..=0x831F` and
+/// (SPEC-024b §3.2), then the enhanced range. `0x8311..=0x831F` and
 /// `0x8323..=0x83FF` stay refused in every session (SPEC-024a §7.1,
-/// Revisions 7, 9 and 10).
+/// Revisions 7, 9, 10 and 11).
 pub fn classify_with(mode: DecodeMode, word: u16) -> Option<OpcodeClass> {
     classify_in(&mode.words(), word).or_else(|| {
         (mode.enhanced && ENHANCED_RANGE.contains(&word)).then_some(OpcodeClass::Enhanced)

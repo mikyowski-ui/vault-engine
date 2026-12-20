@@ -585,6 +585,9 @@ pub struct WorldState {
     /// The `enhanced` preset's other game state, the doors the player
     /// opened by hand ([`crate::doors`]); empty under Vanilla.
     pub enhanced: crate::doors::EnhancedState,
+    /// SPEC-024a Revision 11 §7.8: the sleeping critters of this game, by
+    /// stable key ([`crate::sleep`]); empty unless a mod puts one to sleep.
+    pub sleepers: crate::sleep::Sleepers,
     /// SPEC-014 §3.27 the in-world cursor is in crosshair mode (the
     /// presentation layer keeps it current): enabling target outlines
     /// needs it.
@@ -729,6 +732,7 @@ impl WorldState {
             target_highlight: 2,
             companion_distance: BTreeMap::new(),
             enhanced: Default::default(),
+            sleepers: Default::default(),
             crosshair: false,
             default_player_art: 0,
             visited: vec![0; crate::persistence::VISITED_BYTES],

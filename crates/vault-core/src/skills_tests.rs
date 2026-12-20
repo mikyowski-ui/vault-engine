@@ -2066,3 +2066,60 @@ fn spec011_a_moved_explosive_keeps_its_event_and_fires_where_it_is() {
     host.world.remove_item(player, other, 1).unwrap();
     assert!(!host.world.stackable(explosive, other));
 }
+
+/// SPEC-013 R1-rev11: steal mode still applies to a sleeping victim (it
+/// is not looted as a knocked-out one is), the check reads it as knocked
+/// down (+20), and a caught thief wakes it, which then reacts as any
+/// victim of a failed steal.
+#[test]
+fn spec013_rev11_a_sleeper_is_robbed_with_the_knocked_down_bonus_and_wakes_when_caught() {
+    let mut host = host();
+    let player = host.world.player;
+    let victim = critter(&mut host, adjacent(1), &[]);
+    let loot = items::carry(&mut host, victim, ITEM_PID, 3);
+    host.world.get_mut(loot).unwrap().name = b"Watch".to_vec();
+    assert!(!host.world.steal_victim_prone(victim));
+    host.fall_asleep(victim);
+    assert!(host.world.steal_victim_prone(victim));
+    let base = StealInputs {
+        attempts: 1,
+        item_size: 2,
+        thief_steal: 60,
+        thief_critical: 5,
+        pickpocket: false,
+        victim_critter: true,
+        in_front: false,
+        victim_prone: false,
+        party_member: false,
+        victim_steal: Some(40),
+    };
+    let prone = StealInputs {
+        victim_prone: true,
+        ..base
+    };
+    assert_eq!(
+        skills::steal_modifier(&prone) - skills::steal_modifier(&base),
+        20
+    );
+    let request = LootRequest {
+        looter: player,
+        target: victim,
+        steal: true,
+    };
+    let mut session = host.open_loot(request).unwrap().unwrap();
+    assert!(session.steal, "a sleeper is robbed, not looted");
+    session.press();
+    host.world.rng.script(&[1, 100, 100, 100]);
+    assert_eq!(
+        host.loot_move(&mut session, true, loot, 1).unwrap(),
+        LootMove::Moved
+    );
+    assert!(host.world.is_sleeping(victim));
+    host.world.rng.script(&[1, 100, 1, 100]);
+    assert_eq!(
+        host.loot_move(&mut session, true, loot, 1).unwrap(),
+        LootMove::Caught
+    );
+    assert!(!host.world.is_sleeping(victim));
+    host.close_loot(session).unwrap();
+}

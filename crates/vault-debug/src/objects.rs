@@ -24,6 +24,8 @@ pub struct CritterSnapshot {
     pub alive: bool,
     pub player: bool,
     pub party: bool,
+    /// SPEC-024a Revision 11 §7.8: the critter is sleeping.
+    pub sleeping: bool,
 }
 
 /// One world object at one tick.
@@ -71,6 +73,7 @@ impl ObjectSnapshot {
             alive: object.alive(),
             player: reference == world.player,
             party: world.party.contains(&reference),
+            sleeping: world.is_sleeping(reference),
         });
         Self {
             reference,
@@ -125,6 +128,7 @@ impl ObjectSnapshot {
                 ("alive", critter.alive.to_string()),
                 ("player", critter.player.to_string()),
                 ("party", critter.party.to_string()),
+                ("sleeping", critter.sleeping.to_string()),
             ]);
         }
         fields
@@ -393,6 +397,8 @@ pub fn render_critters(objects: &[ObjectSnapshot]) -> String {
             "player"
         } else if c.party {
             "party"
+        } else if c.sleeping {
+            "asleep"
         } else {
             "-"
         };

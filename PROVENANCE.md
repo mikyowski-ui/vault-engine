@@ -296,6 +296,20 @@ as a decision. Its tests use synthetic fixtures only.
 | SPEC-024a | 10 | Section 7.7: words `0x830C` `mod_speak`, `0x830D` `mod_play_sfx_at` and `0x830E` `mod_add_karma` | D-80 to D-85 |
 | SPEC-021 | 7 | Section 3.14: the replay's `save` and `load` records, `--replay-saves` and the report's `saves` rows | D-59 to D-66 |
 
+Engine Wave 2B-7a, of 2026-12-20, was built from the owner's brief "sleeping
+critters" (owner decision of 2026-12-20: non-player critters sleep, because player
+perks act on them). The brief was checked before use: it holds no source path, no
+40-character hash and no code listing. The choices it left to the engine chat are
+recorded as decisions. Its tests use synthetic fixtures only.
+
+| Spec | Revision | What it records | Decisions |
+| --- | --- | --- | --- |
+| SPEC-024a | 11 | Section 7.8: words `0x830F` `mod_set_sleeping` and `0x8310` `mod_is_sleeping`, the sleeping state, its pose, saving and waking | D-86 to D-101 |
+| SPEC-007 | R1-rev12 | Section 3.5 step 8 and section 3.11.7: a sleeping defender gives the knocked-out bonus | D-1 to D-3 |
+| SPEC-009 | R1-rev5 | Section 3.20: perception, combat start and joining, waking within 8 hexes, the opening attack on a sleeper | D-1 to D-5 |
+| SPEC-013 | R1-rev11 | Section 3.26: steal and clicks on a sleeper | D-14 to D-17 |
+| SPEC-021 | 8 | Section 2.9: the sleepers part of the state hash; section 3.15: the replay's `check` record | D-67 to D-70 |
+
 **Which text is canonical (owner instruction, 2026-12-01).** Since the Team A/B split
 ended on 2026-11-01, the specs in `specs/approved/` of this repository are the canonical
 ones. A research-vault revision no longer supersedes them by arriving: it replaces a

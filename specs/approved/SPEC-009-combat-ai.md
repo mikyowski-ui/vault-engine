@@ -44,6 +44,7 @@ Terminology used in this document (descriptive, not reference identifiers):
 
 - **R1-rev2 (2026-10-19).** Section 3.3 onlooker alerting and the section 3.4 retaliation rows now follow the authoritative rule in SPEC-007 §3.6. The exception that allows a same-team retaliation check applies to the attack's **intended** target, not to an unintended victim. The earlier wording had this reversed.
 - **R1-rev3 (2026-10-21).** Fixture H candidate R2 now has AC 2, so its rating is 22 and the tie row matches the section 3.4 rule. Section 2.5 corrects the language-filter consequences (value 2 is never filtered; a startup value of 1 filters twice; the save-load ordering defect is `[May-improve]`) and cites the new SPEC-002 §3.7 filter definition. Section 3.19 gains the filter's draw.
+- **R1-rev5 (2026-12-20, engine extension).** SPEC-024a Revision 11's sleeping critters: new section 3.20. A sleeper perceives nothing, starts no combat, is no combat candidate, never joins, and wakes when damaged or when combat starts within 8 hexes of a combatant. A session in which no critter sleeps is unchanged. Decisions D-1 to D-5. Provenance: the implementing side, 2026-12-20, the owner's brief "sleeping critters" (owner decision of 2026-12-20). Sources: the project's own approved specs and the owner's brief. No decompilation, disassembly, re-implementation source or game asset was used; no source path, no 40-character hexadecimal string and no code listing was added.
 - **R1-rev4 (2026-10-23).** Section 3.17: taunt layout, placement, lifetime and removal now point to SPEC-014 §3.46. With default preferences the per-line delay is 1000 ms, not the 1399 ms read at start-up.
 
 ## 2. Binary Layout / Data Format (Byte Offset Tables)
@@ -581,6 +582,18 @@ All draws use the single SPEC-006 generator. A clean-room engine must consume dr
 
 Within one attempt that attacks, draws interleave as: called-shot draws → SPEC-007 attack resolution draws → attack-taunt draws (registered while the attack animation is constructed) → hit/miss taunt draws. An approach attempt draws only its approach taunt. A secondary-mode draw happens at loop entry and again inside each weapon switch that selects a weapon. `[Must-match]`
 
+### 3.20 Sleeping Critters (R1-rev5)
+
+`[Must-match]` For a critter that SPEC-024a section 7.8 has put to sleep:
+
+1. **Perception.** The section 3.3 predicate is false for the sleeper as watcher, whatever the target: it sees and hears nothing (D-1). A `HOOK_WITHINPERCEPTION` member (SPEC-024b) may still override the result, as for any watcher.
+2. **Starting combat.** A combat request whose attacker is the sleeper (its script's `attack_setup`, or its own AI) starts nothing, with one diagnostic (D-2).
+3. **Combat start.** When combat starts, every sleeper of the loaded map whose distance (`dist`) to the initiating attacker, the initiating defender or the player is at most 8 hexes wakes, before the snapshot of section 3.2 is taken; it then joins the candidates as any awake critter would. 8 is a named constant, the wake distance. A sleeper farther away keeps sleeping and is no candidate. The initiating defender is the exception: it does not wake at combat start, and is in the combat list asleep (D-3).
+4. **The opening attack.** An attack on a sleeper, the initiating defender's opening attack among them, whether it came from a player's attack or a combat request (`attack_setup`), resolves against the sleeper, so SPEC-007 R1-rev12's +40 applies. Once the attack completes the sleeper is awake: damage that left it alive woke it (item 6); a miss, or damage 0, wakes it as the attack completes; death cleared the state. A combatant still asleep when its own turn begins (an initiating defender whose opening attack never came) wakes then, before the turn (D-3).
+5. **Joining.** The section 3.14 join predicate is false for a sleeper, recent damage included, and the stop predicate is true for one (D-4).
+6. **Waking on damage.** Damage greater than 0 that leaves the sleeper alive wakes it at once, in or out of combat, with the stand-up of SPEC-007 section 3.11.7. Damage that kills it clears the state with no stand-up (D-5).
+7. **Draws.** None of these rules draws a random number.
+
 ## 4. Synthetic Test Fixtures (Hex / Text)
 
 All fixtures are synthetic. Names, numbers, and texts are invented and are not taken from game data.
@@ -818,6 +831,16 @@ Pistol in the right hand (primary cost 4, loaded), AP 8, preflight 0, range-awar
 | 2 (post) | n/a | Cost 4 > 0, so return failure | 0 |
 
 After the loop, AP is 0, so the max-distance rule (section 3.6 step 4) is skipped. With range-aware chance 30 and no-range chance 45 at `dist` 6, the critter approaches (taunt allowed once). With no-range chance 35, it flees immediately and the loop ends.
+
+## Decisions (R1-rev5)
+
+| ID | Decision | Class | Why |
+| --- | --- | --- | --- |
+| D-1 | A sleeper perceives nothing | Owner instruction (2026-12-20) | The brief's perception rule |
+| D-2 | A sleeper's own combat request starts nothing | Owner instruction (2026-12-20) | The brief: a sleeper does not start combat |
+| D-3 | Combat start wakes every sleeper within 8 hexes of the initiating attacker, the initiating defender or the player, measured by `dist`, except the initiating defender itself. That defender is attacked asleep (+40) and is awake once the opening attack completes: woken by damage, woken at the end of a miss or a 0-damage attack, or cleared by death; the same holds for a combat request aimed at a sleeper, and a sleeper whose turn begins wakes first | Implementing-side default (2026-12-20, the coordinator's correction of the first build, made to serve the brief's stated purpose) | The brief's purpose is that a sleeper can be attacked unaware; waking the defender at combat start would deny the +40 to every attack that starts a fight. The turn-start wake guarantees it is awake before it acts |
+| D-4 | A sleeper never joins and wants to stop | Owner instruction (2026-12-20) for joining; implementing-side default for stopping | A sleeper cannot act in combat until it wakes |
+| D-5 | Any positive damage wakes it, at once, with the stand-up | Owner instruction (2026-12-20) for waking; implementing-side default for the timing | Standing up only on its turn would leave a woken critter lying until then |
 
 ## 5. Clean-Room Verification Checklist
 - [x] Zero C/C++ code snippets or struct definitions included

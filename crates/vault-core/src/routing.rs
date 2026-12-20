@@ -621,6 +621,10 @@ impl WorldState {
         if watcher.raw.hex.is_none() || seen.raw.hex.is_none() {
             return false;
         }
+        // SPEC-009 R1-rev5: a sleeper sees and hears nothing.
+        if self.object_sleeping(watcher) {
+            return false;
+        }
         let perception = watcher
             .character
             .as_ref()

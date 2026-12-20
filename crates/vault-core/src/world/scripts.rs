@@ -584,6 +584,8 @@ impl WorldState {
             }
         }
         self.rebuild_lighting();
+        // SPEC-024a Revision 11 §7.8: a sleeper draws after its bed.
+        self.restamp_sleepers();
         Ok(())
     }
     fn owned_by_kept(&self, mut reference: ObjectRef) -> bool {

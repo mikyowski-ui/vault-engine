@@ -25,6 +25,8 @@ No decompilation, disassembly, re-implementation source, game asset, research-va
 
 **Provenance of Revision 10.** Implementing side, 2026-12-20, as an owner instruction from the owner's parity plan for the converter (its engine list items "`.ogg` playback for mods (voice, narration, music)" and "`PlaySound3D`", and the karma gap it calls "gap K"). There is no separate brief file. Sources: the project's own specs (this spec's section 7, SPEC-010 sections 3.9 to 3.13 and 6.13 and its Revision 3 section 7, SPEC-014 and SPEC-019 section 3.9 for the Karma folder) and public format documents. No decompilation, disassembly, re-implementation source or game asset was used.
 
+**Provenance of Revision 11.** Implementing side, 2026-12-20, on the owner's brief "sleeping critters" (owner decision of 2026-12-20), with the choices the brief marks "proposed" made by the owner's lead on the same day. Sources: the project's own approved specs (this spec's section 7, SPEC-007 sections 2.2, 3.3, 3.5, 3.10.6 and 3.11.5, SPEC-009 sections 3.2, 3.3 and 3.14, SPEC-013 sections 3.9 and 3.16, SPEC-021 sections 2.3 and 3.14) and the owner's brief. No decompilation, disassembly, re-implementation source or game asset was used.
+
 **Provenance of Revision 8.** Owner instruction of 2026-12-03 (the brief of 2026-12-03), given in the orchestration prompt of Engine Wave 2B-2c with no separate brief file: optional fidget counts on a registered `[[art]]` row of category `heads`, answering SPEC-010 Decision D-29. Written by the implementing side; the owner ended the Team A/B split on 2026-11-01. Sources: that brief, this spec, SPEC-006 section 3.11 (the head list's count columns, the packed head identifier, the fidget file names and the fidget draw), SPEC-010 section 6.13 and its Decision D-29, and the engine this side builds. No decompilation, disassembly, re-implementation source or game asset was used.
 
 **Fixtures:** `tests/fixtures/spec024a/`, written by Team A from this spec. They are not in `oracle/`, which is reserved for research-side vectors, with one exception since Revision 4: the hook list is `oracle/SPEC-024/hook-points.tsv` (Decision D-34).
@@ -78,6 +80,12 @@ No decompilation, disassembly, re-implementation source, game asset, research-va
   - **New section 7.7.** The three words' rules (Decisions D-80 to D-85). The two sound words follow SPEC-010 Revision 3 section 7.
   - **Sections 9.4 and 10.** Vectors W28 to W40 and item 20.
   - **Unchanged.** Every hook, chain rule, earlier word and vector, and the manifest grammar. A session that never calls the words behaves exactly as before; the sound words are presentation only, and `mod_add_karma` writes only values that were already saved.
+- **Revision 11 (2026-12-20, the implementing side).** The owner's brief "sleeping critters" (owner decision of 2026-12-20).
+  - **Sections 7.1 and 7.3, and `mod-words.tsv`.** Words `0x830F` `mod_set_sleeping` and `0x8310` `mod_is_sleeping`, dispatch indices 783 and 784, in the set only with manifest scripting on. The words refused at load are now `0x8311..=0x831F` and `0x8323..=0x83FF`, and the refused example word of the load-time vectors is `0x8311`.
+  - **New section 7.8.** The sleeping state: the words, the lying pose, where the state is kept, and what it changes in SPEC-007 R1-rev12, SPEC-009 R1-rev5, SPEC-013 R1-rev11 and SPEC-021 Revision 8 (Decisions D-86 to D-101).
+  - **Section 6, items 5 and 10.** A sleeper adds SPEC-021 Revision 8's `SLEP` part to the world stream, and a slot with a sleeper keeps it in the `[sleeping]` table of `VAULTENG.TOML`. With no sleeper, neither exists.
+  - **Sections 9.4 and 10.** Vectors W41 to W53 and item 21.
+  - **Unchanged.** Every hook, chain rule, earlier word and vector, and the manifest grammar. A game in which no critter sleeps hashes, saves and replays exactly as before.
 
 ## Clean-Room Rules for Spec Authors
 
@@ -101,7 +109,7 @@ This spec defines:
 3. how scripts attach, and how global scripts load (section 4);
 4. the order of a chain, how returns combine, and what an error does (section 5);
 5. the determinism rules (section 6);
-6. the reserved word range and its eighteen words (section 7);
+6. the reserved word range and its twenty words (section 7);
 7. since Revision 5, the art, prototype and tile-remap rows a manifest registers (section 2.4);
 8. since Revision 7, the document and terminal readers a manifest registers (section 2.6).
 
@@ -137,7 +145,7 @@ These amendments apply only while manifest scripting is on. SPEC-024b and SPEC-0
 | SPEC-024b section 6.2, who may register | A manifest script counts as a global script |
 | SPEC-024b section 6.20 and Decision D-24 | No change: the 20 tier P2 hooks stay inert in both blocks. Revision 1's exception for `HOOK_ADJUSTFID` is gone, because SPEC-024b Revision 4 gives that hook a boundary |
 | SPEC-024b section 1, invariant | With sfall mode off, a hook point can run for manifest members. `hs_*.int`, sfall's words, arrays, and the sidecar still do not exist |
-| SPEC-017 section 2.1 and SPEC-024b section 3.2 | Dispatch indices 768 to 778, (Revision 9) 779, (Revision 10) 780 to 782 and (Revision 7) 800 to 802 are registered slots (section 7.1). Every other index those sections call unregistered stays so |
+| SPEC-017 section 2.1 and SPEC-024b section 3.2 | Dispatch indices 768 to 778, (Revision 9) 779, (Revision 10) 780 to 782, (Revision 11) 783 and 784 and (Revision 7) 800 to 802 are registered slots (section 7.1). Every other index those sections call unregistered stays so |
 | SPEC-007 sections 2.1.1 and 2.1.2 (Revision 5) | Not limited to manifest scripting: a layer's `[[art]]` rows extend the resolved art lists, and a `[[tile_remap]]` row gives a map its `VTLX` sidecar, whenever the layer is enabled (section 2.4) |
 | SPEC-017 section 5.2 rule 107 (Revision 5) | Its extended-identifier case (SPEC-017 Revision 7, Decision 52) applies in any session with a list past 4,096 rows |
 
@@ -614,12 +622,12 @@ All of this section is `[Must-match]`.
 2. **Close of a session.** `signal_close_game`'s `HOOK_GAMEMODECHANGE` run is the last thing in phase 2 of that step, so it obeys rule 1 (Decision D-19).
 3. **Once per query.** A chain runs once per engine query, and queries come in the host specs' order. A member's random draws are part of the deterministic sequence.
 4. **Order comes from data.** Chain order comes from the load order's list, a manifest's row order, and byte comparisons of lowercased names. It never comes from a folder listing, a hash map's iteration, an address, a clock, or a locale.
-5. **Hashes.** `state_hash` stays `VSH1`, `combat_hash` stays `VCH1`, `sfall_hash` stays `VSX1`, and the checkpoint format stays version 1. This spec adds no covered value. A member's effect reaches a hash only through covered state it changes, as any other script's does.
+5. **Hashes.** `state_hash` stays `VSH1`, `combat_hash` stays `VCH1`, `sfall_hash` stays `VSX1`, and the checkpoint format stays version 1. This spec adds no covered value but one: (Revision 11) a sleeping critter on the loaded map adds SPEC-021 Revision 8's optional `SLEP` part, which is absent when none sleeps (section 7.8). A member's effect reaches a hash only through covered state it changes, as any other script's does.
 6. **No new sources of difference.** The hook registry, mod settings, the mod log, a program's stacks and owner, and the `mod_stack` record are outside every stream, as SPEC-021 section 3.1 leaves the VM.
 7. **Inputs.** A scripted run depends on the layers and on the setting values. Layers are compared and values taken from the `mod_stack` record (section 2.3), so a replay cannot silently run a different stack.
 8. **Bounds count instructions.** The instruction limit and the depth limit count events, not time, so they fall at the same place on every host.
 9. **Words.** No word of section 7 reads a clock, a host window, a locale, or a file during a step.
-10. **Saves.** `SAVE.DAT`, `VAULTENG.TOML`, and `VAULTSFL.DAT` do not change. No slot records a mod list, and loading a slot needs no particular mod (Decision D-15).
+10. **Saves.** `SAVE.DAT`, `VAULTENG.TOML`, and `VAULTSFL.DAT` do not change, but for one addition: (Revision 11) a game with a sleeping critter writes a `[sleeping]` table in `VAULTENG.TOML`, under any preset (section 7.8). No slot records a mod list, and loading a slot needs no particular mod (Decision D-15).
 
 So two runs of one log, with the same layers, give identical checkpoint streams on every platform. A mod whose members write nothing and draw nothing leaves the `state_hash` and `combat_hash` columns as they are with no mod.
 
@@ -637,10 +645,10 @@ So two runs of one log, with the same layers, give identical checkpoint streams 
 | `0x8300..=0x83FF` | **This spec** | New |
 | `0x8400` and up | None | Bits 10 to 14 set: refused at load unless a slot-1 push (SPEC-004 section 2.5), unchanged |
 
-It collides with neither spec: SPEC-017 stops at `0x82FF`, and `sfall-opcodes.tsv` stops at `0x8281`. The words dispatch on the low ten bits, as SPEC-004 section 3.8 requires, as indices 768 to 782 and 800 to 802.
+It collides with neither spec: SPEC-017 stops at `0x82FF`, and `sfall-opcodes.tsv` stops at `0x8281`. The words dispatch on the low ten bits, as SPEC-004 section 3.8 requires, as indices 768 to 784 and 800 to 802.
 
-- `0x8300..=0x830A`, (Revision 9) `0x830B`, (Revision 10) `0x830C..=0x830E` and (Revision 7) `0x8320..=0x8322` are in the set only with manifest scripting on, under either profile and with sfall mode on or off. Otherwise a program containing one is refused at load, as today. A layer with only section 2.4's rows is not scripted, so these words are not in its set. `[Must-match]`
-- `0x830F..=0x831F` and `0x8323..=0x83FF` are refused at load in every session (`0x830B..=0x831F` before Revision 9, `0x830C..=0x831F` before Revision 10). A script using a word this engine does not have takes the mod-script check's refused path, rather than failing partway through. `[Safe rule]`
+- `0x8300..=0x830A`, (Revision 9) `0x830B`, (Revision 10) `0x830C..=0x830E`, (Revision 11) `0x830F..=0x8310` and (Revision 7) `0x8320..=0x8322` are in the set only with manifest scripting on, under either profile and with sfall mode on or off. Otherwise a program containing one is refused at load, as today. A layer with only section 2.4's rows is not scripted, so these words are not in its set. `[Must-match]`
+- `0x8311..=0x831F` and `0x8323..=0x83FF` are refused at load in every session (`0x830B..=0x831F` before Revision 9, `0x830C..=0x831F` before Revision 10, `0x830F..=0x831F` before Revision 11). A script using a word this engine does not have takes the mod-script check's refused path, rather than failing partway through. `[Safe rule]`
 - `opcode_exists` gives 0 for these words, because it reports P1 rows of SPEC-024b only. `[Safe rule]`
 - `engine_api_version` (`0x8200`) stays as it is. This range has its own version. `[Safe rule]`
 
@@ -671,6 +679,8 @@ Numbers, pop order, and pushes are `[Must-match]`. Pop order is first popped to 
 | `0x830C` | `mod_speak` | sound S, object O | I | Revision 10. Plays a voiced bark, `sound/speech/<sound>` from the mod layers only, on the effect channel at object O's effect volume (section 7.7). 1 when the request is issued; 0 with one diagnostic when refused, and for a failed operand |
 | `0x830D` | `mod_play_sfx_at` | name S, object O | I | Revision 10. Plays the sound effect `name`, read as `play_sfx` (`0x80A3`) reads its name, on the effect channel at object O's effect volume (section 7.7). 1 when issued; 0 with one diagnostic when refused, and for a failed operand |
 | `0x830E` | `mod_add_karma` | amount I | I | Revision 10. Adds `amount` to the karma the character screen shows, saturating within the int range with no floor, and pushes the new value; 0 with one diagnostic when there is nowhere to add it, and for a failed operand (section 7.7) |
+| `0x830F` | `mod_set_sleeping` | on I, critter O | I | Revision 11. `on` nonzero puts the critter to sleep, 0 wakes it (section 7.8). 1 when the state changed, 0 when it was already so; 0 with one diagnostic when refused, and for a failed operand |
+| `0x8310` | `mod_is_sleeping` | critter O | I | Revision 11. 1 when the critter sleeps, else 0, including for anything that cannot sleep (section 7.8) |
 | `0x8320` | `mod_reader_open` | object O, id S | I | Revision 7. Opens reader `id` (section 2.6) as a modal screen on object O (null allowed); the program waits at the next instruction and gets the reader's result when it closes (section 2.6.5). -1 at once, with one diagnostic, when it cannot open, and for a failed operand |
 | `0x8321` | `mod_reader_last` | none | S | Revision 7. The id of the last entry acted on in the most recent reader to close, or `""` |
 | `0x8322` | `mod_reader_exists` | id S | I | Revision 7. 1 when an enabled layer registers reader `id` (exact bytes), else 0 |
@@ -730,6 +740,23 @@ The converter turns a source game's spoken barks, its `PlaySound3D` and its karm
 6. **`mod_add_karma`, Fallout 1.** Under the `fallout1` profile, `amount` is added to campaign variable 155, the general reputation that profile's Karma folder reads (SPEC-014), saturating within the int range with no clamp; the word pushes the new value (Decision D-84).
 7. **Refusal.** With no player sheet (`fallout2`), or no campaign variables or fewer than 156 (`fallout1`), the word changes nothing, pushes 0 and writes one diagnostic beginning `mod_add_karma:`. `[Safe rule]`
 8. **What `mod_add_karma` is not.** It does not go through the player-statistic setter's lower bound of 0 (SPEC-005 `set_pc_stat`), which keeps its own bounds unchanged, and it prints nothing. Its write is ordinary saved state, as any write to the sheet or a campaign variable is; it is part of every hash that covers those values. `[Must-match]` (Decision D-85.)
+
+### 7.8 Sleeping critters (Revision 11)
+
+A manifest mod puts a non-player critter to bed and reads whether it sleeps, so that its schedules, perks and dialogue can act on a sleeper. `[Must-match]` unless tagged otherwise.
+
+1. **Operands.** In script order the words are `mod_set_sleeping(critter, on)` and `mod_is_sleeping(critter)`. A failed operand follows section 7.2: every operand is popped, one diagnostic, and int 0 is pushed. An object operand naming no live object is read as null with SPEC-024b section 4.1's diagnostic, and the word then refuses it (Decision D-86).
+2. **`mod_set_sleeping`.** It pushes 1 when the state changed and 0 when it was already so, with no diagnostic. It pushes 0 with one diagnostic beginning `mod_set_sleeping:`, and changes nothing, for a null or gone object, an object that is not a critter (by PID type and its map record's critter block), the player, or a dead critter, whatever `on` is, and, when `on` is nonzero, for a critter in the combat list while combat runs. Waking a critter in combat is allowed (Decision D-87).
+3. **`mod_is_sleeping`.** 1 for a sleeper, 0 for anything else: an awake critter, a dead one, a null or gone object, a non-critter.
+4. **Death.** A dead critter is never sleeping. Death, by lethal damage or by any kill word, clears the state at once, with no animation (Decision D-88).
+5. **The lying pose.** Going to sleep stops the critter's own current sequence (SPEC-007 section 3.10.1's cancel) and registers animation 20, the fall back (`ba`), whose last frame is held when it ends, as a knocked-out critter lies (SPEC-007 section 3.10.6). When that sequence cannot register, the critter is set on the fall back's last frame at once. Waking a critter that lies on animation 20 registers animation 37, back to standing (`cj`), and it then stands as any sequence's end leaves a critter; when that art is missing or the sequence cannot register, it stands at once. The animation codes are SPEC-007 section 2.2's (Decision D-89). `[Safe rule]`: a critter whose art lacks animation 20 keeps its standing frame and still sleeps, and waking it plays nothing.
+6. **Where the state is kept.** The state is a set of stable keys, each the map's working `.SAV` name (SPEC-008 section 3.10), the critter's map object identifier (SPEC-003) and its PID, as the `enhanced` preset keeps the doors the player opened by hand. So a sleeper stays asleep while the player is on another map and when the player comes back, with nothing in its map record. A party member that leaves a map with the player wakes, standing, as it leaves: the state belongs to a map (Decision D-90).
+7. **Saves.** A slot of a game with at least one sleeper holds a `[sleeping]` table in `VAULTENG.TOML`, one `"<map>:<object id>" = <PID>` line per sleeper in ascending key order, after the `enhanced` tables when those are written, or after a single comment line when they are not. It is written and read under any preset. A slot without the table, or without the file, loads with no sleeper. `SAVE.DAT` and every working `.SAV` keep SPEC-008's layout, and a game with no sleeper writes no table, so its slot is byte-identical to one written before this revision (Decision D-91).
+8. **Hash.** A sleeper on the loaded map is covered by SPEC-021 Revision 8's optional `SLEP` part. With no sleeper, the world stream, `state_hash`, `combat_hash`, every checkpoint stream and every replay digest are unchanged (Decision D-92).
+9. **Furniture.** SPEC-005's `move_to` (`0x80B6`) never tests the target hex for blockers, so a script may put a critter on a hex that blocking scenery (a bed) holds; this revision changes nothing there. A sleeper may lie on a blocked hex. Going to sleep inserts the critter again in its hex's object list (SPEC-014 section 3.44), and so does the import of a map holding a sleeper, so it draws after the scenery on its hex. On waking, a critter whose hex has a movement blocker other than itself (SPEC-007 section 3.1) moves at once to the first free hex of a breadth-first search from its hex, through the neighbours in direction order 0 to 5, at most 8 steps out; with none free it stays (Decision D-93). `[May-improve]` for how the step is made.
+10. **Play.** A sleeper perceives nothing, starts and joins no combat, and wakes when damaged, when combat starts near it, or once an attack on it completes; combat start spares the attack's own defender, which the opening attack hits asleep (SPEC-009 R1-rev5); it gives the attacker the knocked-out to-hit bonus (SPEC-007 R1-rev12); it is robbed with the knocked-down steal bonus, wakes when the thief is caught, and is never looted by a click (SPEC-013 R1-rev11). It does not idle-fidget (SPEC-007 section 3.11.2). It does not wake with time: only those rules and the word wake it (Decision D-94).
+11. **Draws.** Nothing in this section draws a random number. Steal, to-hit and joining draw as they always do (Decision D-95).
+12. **Checks.** A replay's `check` record reads the state (SPEC-021 Revision 8 section 3.15), and the debug inspector shows it as each critter's `sleeping` field and the role `asleep` (Decision D-96).
 
 ## 8. Out of Scope in Revision 1
 
@@ -897,6 +924,20 @@ Run each with N1's mod loaded and `ap_cost` at 1, unless a row says otherwise. S
 | W38 | `I:-40`, after W37 | `0x830E` | `I:-15` | No floor |
 | W39 | `I:-10`, `fallout1`, variable 155 at 3 | `0x830E` | `I:-7` | Variable 155 is -7; the sheet is unchanged |
 | W40 | `I:10`, `fallout1` with no campaign variables | `0x830E` | `I:0` | Nothing changes, one diagnostic |
+| W41 | `I:c`, `I:1`; `c` an awake critter | `0x830F` | `I:1` | `c` sleeps; it lies on animation 20's last frame |
+| W42 | `I:c`, `I:5`, after W41 | `0x830F` | `I:0` | Already sleeping; no diagnostic |
+| W43 | `I:c`, after W41 | `0x8310` | `I:1` | - |
+| W44 | `I:c`, `I:0`, after W41 | `0x830F` | `I:1` | `c` wakes and plays animation 37 |
+| W45 | `I:0`, `I:1` | `0x830F` | `I:0` | One diagnostic |
+| W46 | `I:` a scenery object, `I:1` | `0x830F` | `I:0` | One diagnostic |
+| W47 | `I:` the player, `I:1` | `0x830F` | `I:0` | One diagnostic |
+| W48 | `I:` a dead critter, `I:1` | `0x830F` | `I:0` | One diagnostic; `0x8310` on it gives `I:0` |
+| W49 | `I:c`, `I:1`, `c` in the combat list | `0x830F` | `I:0` | One diagnostic; a sleeper in the list is woken by `I:0` with `I:1` |
+| W50 | `S:"guard"`, `I:1` | `0x830F` | `I:0` | Failed operand |
+| W51 | `I:c`, `I:1`, `c`'s art without animation 20 | `0x830F` | `I:1` | The standing frame is kept; `0x8310` gives `I:1` |
+| W52 | `I:c` on a bed's hex, then `I:0` | `0x830F` | `I:1` | `c` moves to the bed hex's neighbour in direction 0 and plays animation 37 |
+
+**Vector W53 (the opening attack).** Sleepers `g` 1 hex from the player, `n` 5 hexes away and `f` 9 hexes from `g` and 10 from the player. The player's attack on `g` starts combat: `n` wakes, `f` and `g` sleep on, `g` is in the combat list and `f` is not. The hit chance on `g` is 40 above its awake value. The attack misses (a single draw of 100); `g` is then awake and `f` still sleeps.
 
 **Load-time vectors.** Build minimal programs as SPEC-017 section 7.1 does.
 
@@ -907,7 +948,8 @@ Run each with N1's mod loaded and `ap_cost` at 1, unless a row says otherwise. S
 | `0x830A` | Refused at load | Loads | Loads |
 | `0x830B` | Refused at load | Loads | Loads |
 | `0x830C`, `0x830D`, `0x830E` | Refused at load | Loads | Loads |
-| `0x830F` | Refused at load | Refused at load | Refused at load |
+| `0x830F`, `0x8310` | Refused at load | Loads | Loads |
+| `0x8311` | Refused at load | Refused at load | Refused at load |
 | `0x831F` | Refused at load | Refused at load | Refused at load |
 | `0x8320`, `0x8321`, `0x8322` | Refused at load | Loads | Loads |
 | `0x8323` | Refused at load | Refused at load | Refused at load |
@@ -1018,6 +1060,7 @@ All synthetic. Each manifest is `name = "a"` followed by one `[[art]]` row; the 
 17. Revision 7: vectors R1 to R14; the three words through synthetic programs, including -1 from session setup, from a hook member, with another modal open and for a failed operand, and `mod_reader_exists` 1 and 0; the load-time vectors of both refused runs; every refusal of section 2.6.3; a slot image that is the same after using a reader and differs only through the named global after a `set_gvar`; and a session without readers that hashes as before.
 19. Revision 9: `mod_character_editor` through synthetic programs: the wait and the result 1 after Done with the sheet written back, and 0 after Cancel with the sheet and the state hash unchanged; each mode's starting sheet, points and picks; -1 with one diagnostic for a bad mode, a failed operand, an open dialogue, running combat, an editor already open, session setup and a hook member; a reader refused while an editor is open; the word refused at load without manifest scripting. On the shell: the editor opening on the next frame, the world holding while it is open, keys, presses and releases reaching it, Done and Esc, the autoplay agent's Esc cancelling it, and the screen closing when its request goes.
 20. Revision 10: vectors W28 to W40; the three words refused at load without manifest scripting and `0x830F` refused with it; a headless dialogue reply voiced from a layer, a name only the base data holds playing nothing, a session with no layer emitting nothing, a talking head keeping its own path, and refused names (SPEC-010 Revision 3 section 7.7); on the shell, an object sound at the level an effect owned by the same object gets, near and far, and the four-effect limit.
+21. Revision 11: vectors W41 to W53; both words refused at load without manifest scripting and `0x8311` refused with it; death clearing the state; the state kept through a map change and through a save and a load, and a slot with no sleeper byte-identical; the hash unchanged with no sleeper and changed with one (SPEC-021 Revision 8 section 2.9); no perception, combat start or joining while asleep; waking on damage and when combat starts within 8 hexes, and not at 9; the opening attack's sleeping defender kept asleep at combat start, given the +40, and awake after a miss; the +40 to-hit and +20 steal bonuses; a caught thief waking the sleeper; a click talking without waking, a sleeper with no `talk_p_proc` waking, and no click looting a sleeper; the replay's `check` record; and the inspector's field.
 18. Revision 8: vectors F1 to F12; a manifest of section 2.4's rows without the keys written back with unchanged bytes; counts reaching the head for folder and in-memory layers in either layer order; the export carrying non-zero counts and leaving out zero ones; and F11's single diagnostic unchanged.
 
 ## 11. Decisions
@@ -1110,6 +1153,22 @@ Each decision is marked as an owner instruction or a Team A default.
 | D-83 | Under `fallout2` the karma has no floor at 0 | Owner instruction (2026-12-20) | `genrep.txt` titles have negative ranges and the source games' karma goes negative; the player-statistic setter's floor would make every negative title unreachable |
 | D-84 | Under `fallout1` the word adds to campaign variable 155 with no clamp to -100..100 | Owner instruction (2026-12-20) for variable 155 and saturation within the int range; implementing-side reading that no other clamp applies | It is what that profile's Karma folder reads. The engine's own end-of-game reputation change keeps its own clamp, which this word does not use |
 | D-85 | The word bypasses `set_pc_stat` and leaves its bounds as they are | Owner instruction (2026-12-20) | Those bounds are `[Must-match]` for the script word that uses them |
+| D-86 | Word numbers `0x830F` `mod_set_sleeping` (pop order on, critter) and `0x8310` `mod_is_sleeping` (pop order critter), the next free in the run Revision 7 left, in the manifest-scripting set only, as `0x830C` to `0x830E` | Owner instruction (2026-12-20) | The brief proposed them; the converter emits them as it emits the other mod words |
+| D-87 | The push and refusal rules of the brief, with "a critter in combat" read as one in the combat list while combat runs, and "not a critter" as an object without a critter PID and critter map block | Owner instruction (2026-12-20) for the rules; implementing-side reading of the two terms | A critter outside the combat list is not a combatant, and the state has no meaning for an object without critter state |
+| D-88 | Death clears the state at once, with no stand-up, on every path that kills | Owner instruction (2026-12-20) | The brief's rule; a corpse has nothing to wake from |
+| D-89 | The pose is animation 20 (fall back, `ba`) held on its last frame, and waking plays 37 (back to standing, `cj`); SPEC-007 section 2.2 numbers them so, and section 3.10.6 pairs 37 with 20, as the brief proposed | Owner instruction (2026-12-20), checked against SPEC-007 | The numbering in the approved spec matches the brief's "20" |
+| D-90 | The state is kept as stable keys (working `.SAV` name, object identifier, PID), like the `enhanced` preset's opened doors, not in the critter's map record; a departing party member wakes | Implementing-side default | Every map and save layout is `[Must-match]` and no spec defines an engine-owned bit in a critter's record; the opened-doors set is the engine's existing precedent for per-object extension state that must survive map changes and saves. A party member's key names the map it leaves, so keeping it would put it back to sleep when it returned there |
+| D-91 | The `[sleeping]` table of `VAULTENG.TOML`, written and read under any preset, and only when a critter sleeps | Implementing-side default | `VAULTENG.TOML` is the slot's existing extension sidecar beside an unchanged `SAVE.DAT`; writing it only for a sleeper keeps every other slot's bytes. Its other tables keep their Enhanced-only rules |
+| D-92 | The hash covers a sleeper through an optional trailing part of the world stream, absent with no sleeper | Implementing-side default | No earlier mod-only state is in `state_hash` (SPEC-024b keeps its state in the separate `sfall_hash`, and Revisions 5 to 10 of this spec add no covered value); the brief requires `state_hash` itself to change with a sleeper and every existing value to stay. See SPEC-021 Decision D-67 |
+| D-93 | `move_to` is unchanged; on waking on a blocked hex, the first free hex of a breadth-first search in direction order 0 to 5, up to 8 steps, reached at once | Owner instruction (2026-12-20) for the rule needing no new operand; implementing-side default for the search | `move_to` already places a critter on any hex. 8 is the wake distance; a teleport keeps the step deterministic with no route search |
+| D-94 | A sleeper does not idle-fidget | Implementing-side default | A fidget plays the standing animation, which would stand a lying sleeper up for a moment |
+| D-95 | The words and the wake rules draw nothing | Owner instruction (2026-12-20) | The brief's section 2.4 item 4 |
+| D-96 | A replay's `check` record and the inspector's `sleeping` field are how a scenario reads the state | Implementing-side default | The replay report had no per-critter row and the log no assertion record; a record that reads one value, reports it and optionally fails on a mismatch is the smallest addition, and old logs are unchanged |
+| D-97 | Combat start's wake distance is a named constant of 8 hexes, measured by SPEC-007 tile distance from each of the initiating attacker and defender and the player. The initiating defender does not wake at combat start: the opening attack hits it asleep, and it is awake once that attack completes (SPEC-009 R1-rev5 D-3) | Owner brief's proposal (2026-12-20) for the distance; implementing-side default for the opening-attack exception | A sleeper must be attackable unaware |
+| D-98 | To-hit: a sleeping defender counts as knocked out (+40) | Owner instruction (2026-12-20) | The brief's section 2.3 item 3 |
+| D-99 | Steal: +20, the knocked-down bonus; a caught thief wakes it before the existing failed-steal reaction; steal mode is kept | Owner instruction (2026-12-20) | The brief's section 2.3 item 4 |
+| D-100 | A click on a sleeper runs its `talk_p_proc` without waking it; with no script, or a loaded program without `talk_p_proc`, it wakes instead; a use click on a sleeper is a talk, never a loot, and in combat it is refused. A script whose program is not loaded yet takes the talk, which loads it | Owner instruction (2026-12-20) for the rule; implementing-side default for the unloaded program and the use click | The engine cannot know a program's procedures before it loads; SPEC-013's click picks Use for a critter it cannot talk to, which would loot |
+| D-101 | Waking on damage happens for any positive damage that leaves the critter alive, in or out of combat, and plays the stand-up at once | Owner instruction (2026-12-20) for waking; implementing-side default for the stand-up | Standing up only on its turn would leave a woken critter lying until then, and cost it the knocked-down AP |
 | D-73 | A fidget key is refused on another category whatever its value, at the line of the row's first fidget key; the writer writes a key only for a count above 0 | Implementing-side default | The brief allows the keys only on heads. 0 is the default, so leaving it out reads back to the same row and keeps every manifest without the keys byte-identical |
 
 ## 12. Clean-Room Verification Checklist
@@ -1132,4 +1191,5 @@ Each decision is marked as an owner instruction or a Team A default.
 - [x] Revision 8: written by the implementing side from the owner's brief of 2026-12-03 and the engine it builds; the bound and file naming come from SPEC-006 section 3.11. Vectors F1 to F12 are the engine's tests, on synthetic data: F1 to F9 in `vault-formats`, F10 and F11 in `vault-platform`, F12 in `vault-core`. No source path and no 40-character hexadecimal string
 - [x] Revision 9: written by the implementing side from the owner's instruction of 2026-12-15 and the engine it builds. Its tests use synthetic sheets, programs and maps only. No source path and no 40-character hexadecimal string
 - [x] Revision 10: written by the implementing side from the owner's instruction of 2026-12-20 and the engine it builds. Vectors W28 to W40 are the engine's tests on synthetic programs, messages and layers. No source path and no 40-character hexadecimal string
+- [x] Revision 11: written by the implementing side from the owner's brief "sleeping critters" of 2026-12-20 and the engine it builds. Vectors W41 to W53 are the engine's tests on synthetic programs, critters and maps. No source path and no 40-character hexadecimal string
 - [ ] The research linter was not run: Team A has no access to it

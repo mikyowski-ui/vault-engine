@@ -1,6 +1,6 @@
 # SPEC-021: Deterministic State Hash, Combat Sub-Hash, and Trace Oracles
 
-**Status:** approved by the Spec-Author sub-agent (Team A), 2026-10-27, under AGENTS.md "Spec Authoring (Team A)". Revision 4 (Team A, 2026-10-30), with a prose correction of the same day; Revision 5 (owner brief, implemented 2026-12-16); Revision 6 (owner brief addendum, implemented 2026-12-16); Revision 7 (owner instruction, implementing side, 2026-12-20); see "Revision history".
+**Status:** approved by the Spec-Author sub-agent (Team A), 2026-10-27, under AGENTS.md "Spec Authoring (Team A)". Revision 4 (Team A, 2026-10-30), with a prose correction of the same day; Revision 5 (owner brief, implemented 2026-12-16); Revision 6 (owner brief addendum, implemented 2026-12-16); Revision 7 (owner instruction, implementing side, 2026-12-20); Revision 8 (owner brief "sleeping critters", implementing side, 2026-12-20); see "Revision history".
 
 **Provenance.** Author: the Spec-Author sub-agent (Team A), 2026-10-27.
 Sources:
@@ -180,6 +180,15 @@ from the written files alone (section 7).
   hash and no code listing. Decisions D-59 to D-66. No stream format, magic,
   vector or golden changes, and a log without the records replays exactly as
   before. Test T20.
+- **Revision 8 (2026-12-20).** Adds the optional `SLEP` part of the world
+  stream (section 2.9) and the replay's `check` record (section 3.15), for
+  SPEC-024a Revision 11's sleeping critters. Provenance: the implementing
+  side, 2026-12-20, the owner's brief "sleeping critters" (owner decision of
+  2026-12-20). Sources: the project's own approved specs and the owner's
+  brief. It holds no source path, no 40-character hash and no code listing.
+  Decisions D-67 to D-70. The magic stays `VSH1`: a world with no sleeper
+  writes the same stream as before, so no vector, golden, checkpoint stream or
+  replay digest changes (D-67). Test T21.
 
 ## Clean-Room Rules for Research Agents
 - Document ONLY binary layouts (byte offsets, endianness, data types), mathematical formulas, state transitions, and observable behavior.
@@ -317,12 +326,16 @@ The world stream is the concatenation of these parts, in this order.
 | 12 | 4 | Tag `LVAR` |
 | 13 | variable | seq(LVAR slice record), section 2.8 |
 
-The stream ends after part 13. There is no terminator. `state_hash` is the
+The stream ends after part 13, or (Revision 8) after the optional part 14
+of section 2.9 when the loaded map has a sleeping critter. There is no
+terminator. `state_hash` is the
 FNV-1a 64 hash of this stream. `[Must-match]`
 
 A later revision that changes what the stream covers or how it is encoded
 must change the magic (`VSH2`, and so on) and re-record every golden that
-contains a state hash. `[Must-match]`
+contains a state hash. `[Must-match]` Revision 8's optional part is the one
+recorded exception (D-67): it is written only for state that no earlier
+revision could hold, so every stream that existed before it is unchanged.
 
 ### 2.4 Entity Record
 
@@ -438,6 +451,25 @@ nine bytes `56 43 48 31 43 4D 42 54 00` and `combat_hash` is the constant
 Per-program VM stack globals, exported VM variables and the VM stacks are not
 script variables in this sense (SPEC-004 section 3.1, SPEC-005) and are not
 covered.
+
+### 2.9 The Sleepers Part (Revision 8)
+
+`[Must-match]` When at least one living critter of the loaded map is
+sleeping (SPEC-024a Revision 11 section 7.8), the stream gains, after part 13:
+
+| Order | Bytes | Content |
+| ---: | --- | --- |
+| 14a | 4 | Tag `SLEP` (`53 4C 45 50`) |
+| 14b | variable | seq(handle): the sleepers' entity handles (section 2.4's index and generation), in ascending order of index, then generation, without repeats |
+
+With no sleeper on the loaded map, neither the tag nor the sequence is
+written: the stream is byte for byte what Revision 7 wrote (D-67). A sleeper
+on another map is not on the loaded map and is not covered; its state is
+covered again when its map is loaded. The combat sub-hash stream (section
+2.7) does not change: a sleeper is never a combatant (D-68).
+
+Example: one sleeper with handle index 3, generation 1, appends
+`53 4C 45 50 01 00 00 00 03 00 00 00 01 00 00 00` to the stream.
 
 ## 3. Behavioral Rules & Edge Cases
 
@@ -1208,6 +1240,30 @@ digests and checkpoints exactly as before: the records are recognised by
 their `kind` before the input command reader runs, and every other line goes
 to that reader unchanged, with its own error messages (D-66).
 
+### 3.15 The Replay's `check` Record (Revision 8)
+
+A scenario reads a critter's state at a point of a played log.
+
+**The record.** `[Must-match]` A record kind of the input log, with the usual
+`command_id`: `{"kind":"check","sleeping":<object id>}`, optionally with
+`"expect":true` or `"expect":false`. Any other key refuses the line. It reads
+whether the critter of the loaded map with that map object identifier
+(SPEC-003, as a `fight` row's `killed` lists them) is sleeping, and adds a
+row to the report. It is timed as `save` and `load` are (D-62), and is read
+before the input command reader, as they are (D-66).
+
+**Failures.** `[Must-match]` No critter with that identifier on the loaded
+map, or an `expect` that differs from the state read, fails the replay with
+an error naming the command: `replay command <id>: check: ...` (D-69).
+
+**Effects.** `[Must-match]` A check changes nothing: it is no input, draws no
+random number and changes no hash.
+
+**The report.** `[Must-match]` The replay's JSON report gains `checks`, one
+row per record in log order: `command_id`, `object` and `sleeping` (a
+boolean). A log without the records prints no `checks` key, so its output is
+unchanged (D-70).
+
 ## 4. Required Tests
 
 The implementer writes at least these tests. They use synthetic data only.
@@ -1344,6 +1400,12 @@ The implementer writes at least these tests. They use synthetic data only.
   without the flag writes no folder, even with `--save-dir`; and on this map,
   where nothing draws, a later run from a branch point hashes as the unbroken
   run.
+- **T21. Sleepers (revision 8).** A world with no sleeper writes the same
+  stream and hash as before; putting a critter to sleep appends exactly
+  section 2.9's bytes and changes `state_hash` but not `combat_hash`; waking
+  it restores both. A log's `check` records report the state before and after
+  a word changes it and across a save and a load; a failed `expect` and a
+  missing critter fail with the command's identifier.
 
 ## 5. Synthetic Test Fixtures (Hex / Text)
 
@@ -2224,6 +2286,27 @@ the readings below are implementing-side defaults unless marked.
   command reader rather than added to it, so that reader, its errors and every
   existing log stay as they were.
 
+Revision 8 adds these decisions, on the owner's brief "sleeping critters"
+(owner decision of 2026-12-20), which requires the state hash to change with
+a sleeper and every existing value to stay.
+
+- **D-67 (implementing-side default).** The sleepers are covered by an
+  optional trailing part, and the magic stays `VSH1`, as a recorded exception
+  to section 2.3's rule. A new magic would change every hash and golden for
+  worlds that cannot contain the new state; the optional part keeps them, as
+  SPEC-024b keeps its own state out of `state_hash` and SPEC-025 keeps
+  sessions without its feature bit-identical. The precedent within this spec
+  is the `opt(...)` encoding of parts 7, 9 and 11.
+- **D-68 (implementing-side default).** `combat_hash` does not cover the
+  state: a combatant is never asleep (SPEC-024a section 7.8), so the state
+  can only differ for critters outside the combat sub-hash.
+- **D-69 (implementing-side default).** The record finds the critter by its
+  map object identifier, which a log's author reads from the map and the
+  `fight` report, rather than by entity handle, which a log cannot know.
+- **D-70 (owner instruction, with an implementing-side reading).** The brief
+  asks that a scenario can check the state; `checks` is left out when empty,
+  as `fights` and `saves` are.
+
 ## 7. Clean-Room Verification Checklist
 
 - [x] Zero C/C++ code snippets or struct definitions included.
@@ -2253,6 +2336,10 @@ the readings below are implementing-side defaults unless marked.
   was read; a search of file names only confirmed that no build script
   parses this spec.
 - [x] Decisions separate owner instructions from Team A defaults.
+- [x] Revision 8: written by the implementing side from the owner's brief
+  "sleeping critters" and the engine it builds; the section 2.9 example was
+  checked against the engine's test of the encoder. No implementation-source
+  path, no 40-character hexadecimal string and no code listing.
 - [x] Revision 3: the four art files were written by a throwaway script from
   SPEC-001 section 2.2's header layout and section 2.3's frame record. A
   second, separate script read only the written files. It decoded each by

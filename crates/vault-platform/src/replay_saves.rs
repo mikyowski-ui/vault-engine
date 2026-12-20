@@ -55,7 +55,16 @@ pub struct SaveReport {
 #[derive(Debug, PartialEq)]
 pub(super) enum Record {
     Input(InputCommand),
-    Slot { kind: SlotKind, slot: String },
+    Slot {
+        kind: SlotKind,
+        slot: String,
+    },
+    /// SPEC-021 Revision 8 §3.15: `{"kind":"check","sleeping":<id>}`, with
+    /// an optional `"expect"`.
+    Check {
+        sleeping: u32,
+        expect: Option<bool>,
+    },
 }
 
 /// Only the record's `kind`, to choose how the line is read.
@@ -71,14 +80,36 @@ struct SlotLine {
     slot: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CheckLine {
+    command_id: CommandId,
+    #[allow(dead_code)]
+    kind: String,
+    sleeping: u32,
+    #[serde(default)]
+    expect: Option<bool>,
+}
+
 /// Read one log line. A line whose `kind` is `save` or `load` is a slot
-/// record; any other line is read as an input command, with that reader's
-/// own errors.
+/// record, and one whose `kind` is `check` a check record (SPEC-021
+/// Revision 8 §3.15); any other line is read as an input command, with
+/// that reader's own errors.
 pub(super) fn read_record(line: &str) -> Result<(CommandId, Record), serde_json::Error> {
-    let slot = serde_json::from_str::<Kind>(line)
+    let kind = serde_json::from_str::<Kind>(line)
         .ok()
-        .and_then(|kind| kind.kind)
-        .is_some_and(|kind| kind == "save" || kind == "load");
+        .and_then(|kind| kind.kind);
+    if kind.as_deref() == Some("check") {
+        let line: CheckLine = serde_json::from_str(line)?;
+        return Ok((
+            line.command_id,
+            Record::Check {
+                sleeping: line.sleeping,
+                expect: line.expect,
+            },
+        ));
+    }
+    let slot = kind.is_some_and(|kind| kind == "save" || kind == "load");
     if slot {
         let line: SlotLine = serde_json::from_str(line)?;
         return Ok((

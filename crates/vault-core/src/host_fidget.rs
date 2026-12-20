@@ -90,6 +90,8 @@ impl<A: WorldAssets> WorldHost<A> {
                     && self.world.critter_art(*reference)
                     && Fid(object.raw.art_id).animation() == 0
                     && !self.world.is_dead(*reference)
+                    // SPEC-024a Revision 11 §7.8: a sleeper never fidgets.
+                    && !self.world.object_sleeping(object)
                     && self.on_screen(grid, *reference)
             })
             .map(|(reference, _)| reference)

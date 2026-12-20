@@ -339,9 +339,7 @@ impl<A: WorldAssets> WorldHost<A> {
             pickpocket: thief == self.world.player && self.world.perk(Perk::Pickpocket) > 0,
             victim_critter,
             in_front: skills::in_front(facing(thief), facing(victim)),
-            victim_prone: self.world.critter_state(victim).is_some_and(|state| {
-                state.results.0 & (effect::KNOCKED_OUT | effect::KNOCKED_DOWN) != 0
-            }),
+            victim_prone: self.world.steal_victim_prone(victim),
             party_member: thief == self.world.player && self.world.party.contains(&victim),
             victim_steal,
         };
@@ -393,6 +391,9 @@ impl<A: WorldAssets> WorldHost<A> {
             };
             if caught {
                 session.caught = true;
+                // SPEC-013 R1-rev11: a caught thief wakes a sleeper, which
+                // then reacts as any victim of a failed steal does.
+                self.wake(victim);
                 return Ok(LootMove::Caught);
             }
         }

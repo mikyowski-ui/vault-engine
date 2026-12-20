@@ -209,7 +209,10 @@ impl WorldState {
             attacker_resistances: std::array::from_fn(|index| sheet.stat(24 + index, ac)),
             defender_special: std::array::from_fn(|index| target.stat(index, dc)),
             defender_multihex: d.raw.flags.contains(BasicFlags::MULTIHEX),
-            defender_prone: results(defender) & (effect::KNOCKED_OUT | effect::KNOCKED_DOWN) != 0,
+            // SPEC-007 R1-rev12: a sleeping defender gives the knocked-out
+            // bonus.
+            defender_prone: results(defender) & (effect::KNOCKED_OUT | effect::KNOCKED_DOWN) != 0
+                || self.is_sleeping(defender),
             defender_light: self.visible_light(defender),
             defender_hp: self.hit_points(defender).unwrap_or(target.current_hp),
             ticks: self.clock.ticks,
@@ -433,6 +436,15 @@ impl<A: WorldAssets> WorldHost<A> {
         let dead = !was_dead && state.results.0 & effect::DEAD != 0;
         if let Some(sheet) = &mut object.character {
             sheet.current_hp = hp;
+        }
+        // SPEC-024a Revision 11 §7.8: death clears the sleep at once; any
+        // other damage wakes the sleeper (SPEC-009 R1-rev5).
+        if self.world.sleep_marked(victim) {
+            if hp <= 0 || self.world.is_dead(victim) {
+                self.world.clear_sleeping(victim);
+            } else if damage > 0 {
+                self.wake(victim);
+            }
         }
         if dead {
             self.world.queue.remove_object(victim);
@@ -1036,6 +1048,27 @@ impl<A: WorldAssets> WorldHost<A> {
     /// SPEC-009 taunt requests, application, then the taunt displays. A
     /// refusal performs nothing and is returned in the inner result.
     pub fn perform_attack(
+        &mut self,
+        attacker: ObjectRef,
+        defender: ObjectRef,
+        mode: u8,
+        place: u8,
+        aimed: bool,
+    ) -> Result<Result<Resolution, Refusal>, WorldError> {
+        // SPEC-009 R1-rev5 D-3: an attack on a sleeper resolves against it
+        // asleep (+40, SPEC-007 R1-rev12), and it is awake once the attack
+        // completes, whether damage woke it, nothing hit it, or it died.
+        let sleeper = self.world.is_sleeping(defender).then_some(defender);
+        let result = self.perform_attack_on(attacker, defender, mode, place, aimed);
+        if let Some(sleeper) = sleeper
+            && self.world.is_sleeping(sleeper)
+            && matches!(result, Ok(Ok(_)))
+        {
+            self.wake(sleeper);
+        }
+        result
+    }
+    fn perform_attack_on(
         &mut self,
         attacker: ObjectRef,
         mut defender: ObjectRef,

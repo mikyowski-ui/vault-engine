@@ -213,6 +213,11 @@ impl<A: WorldAssets> WorldHost<A> {
             state.results.0 |= 0x80;
             state.maneuvers = 0;
         }
+        // SPEC-024a Revision 11 §7.8: a dead critter is never sleeping.
+        let target = {
+            self.world.clear_sleeping(object);
+            self.world.get_mut(object).expect("checked object")
+        };
         target.raw.art_id = art_id;
         target.opponent = 0;
         self.world.queue.remove_object(object);
@@ -304,6 +309,12 @@ impl<A: WorldAssets> WorldHost<A> {
                 (call.int(0) == call.int(1)).then_some([call.int(1), call.int(0)]),
             )
         };
+        // SPEC-009 R1-rev5: a sleeper starts no combat.
+        if attacker != 0 && self.world.is_sleeping(attacker) {
+            self.world
+                .diagnostic(format!("attack: critter {attacker} is sleeping; no attack"));
+            return Ok(());
+        }
         // The eight-operand words also require a nonfleeing target.
         let fleeing = |object: &crate::world::WorldObject| matches!(&object.raw.state, ObjectState::Critter(state) if state.maneuvers & 4 != 0);
         if attacker != 0

@@ -831,7 +831,7 @@ fn the_step_budget_scales_with_the_code_between_its_limits() {
 }
 
 /// SPEC-024a Revision 7: the reader words `0x8320..=0x8322` load only with
-/// manifest scripting on; `0x830F..=0x831F` and `0x8323..=0x83FF` stay
+/// manifest scripting on; `0x8311..=0x831F` and `0x8323..=0x83FF` stay
 /// refused at load in every session; and their rows follow `mod-words.tsv`.
 #[test]
 fn spec024a_reader_words_load_only_with_manifest_scripting() {
@@ -858,19 +858,24 @@ fn spec024a_reader_words_load_only_with_manifest_scripting() {
             assert!(load(word, &on), "{word:#06x} with mods");
             assert!(!load(word, set), "{word:#06x} without mods");
         }
-        for word in [0x830f, 0x8310, 0x831f, 0x8323, 0x8330, 0x83ff] {
+        // Revision 11: the sleeping words.
+        for word in [0x830f, 0x8310] {
+            assert!(load(word, &on), "{word:#06x} with mods");
+            assert!(!load(word, set), "{word:#06x} without mods");
+        }
+        for word in [0x8311, 0x8312, 0x831f, 0x8323, 0x8330, 0x83ff] {
             assert!(!load(word, &on), "{word:#06x} is refused");
         }
     }
     let defined: Vec<u16> = MOD_WORDS.iter().collect();
-    assert_eq!(defined.len(), 18);
+    assert_eq!(defined.len(), 20);
     assert_eq!(
         defined[10..],
         [
-            0x830a, 0x830b, 0x830c, 0x830d, 0x830e, 0x8320, 0x8321, 0x8322
+            0x830a, 0x830b, 0x830c, 0x830d, 0x830e, 0x830f, 0x8310, 0x8320, 0x8321, 0x8322
         ]
     );
-    assert!(!MOD_WORDS.contains(&0x830f) && !MOD_WORDS.contains(&0x8323));
+    assert!(!MOD_WORDS.contains(&0x8311) && !MOD_WORDS.contains(&0x8323));
     // Revision 10: `mod_speak(object, sound)` and `mod_play_sfx_at(object,
     // name)` pop the text first and push an int; `mod_add_karma(amount)`
     // pushes the new value.
@@ -898,6 +903,18 @@ fn spec024a_reader_words_load_only_with_manifest_scripting() {
             Some(Class::I)
         )
     );
+    // Revision 11: `mod_set_sleeping(critter, on)` pops the flag first;
+    // `mod_is_sleeping(critter)`; both push an int.
+    for (word, name, args) in [
+        (0x830f, "mod_set_sleeping", &[Class::O, Class::I][..]),
+        (0x8310, "mod_is_sleeping", &[Class::O][..]),
+    ] {
+        let row = mod_row(word).unwrap();
+        assert_eq!(
+            (row.name, row.pops, row.push, row.args, row.ret),
+            (name, Some(args.len() as u8), true, args, Some(Class::I))
+        );
+    }
     // Revision 9: `mod_character_editor(mode)` pushes an int.
     let editor = mod_row(0x830b).unwrap();
     assert_eq!(

@@ -74,6 +74,7 @@ pub mod sfall;
 pub mod sfall_ini;
 pub mod sfall_startup;
 pub mod skills;
+pub mod sleep;
 pub mod state_hash;
 pub mod stats;
 pub mod tables;
@@ -208,6 +209,8 @@ mod seamless_tests;
 mod self_stop_tests;
 #[cfg(test)]
 mod skills_tests;
+#[cfg(test)]
+mod sleep_tests;
 #[cfg(test)]
 mod spec017_tests;
 #[cfg(test)]

@@ -2191,3 +2191,74 @@ fn spec024_a_sidecar_refuses_the_slot_when_it_cannot_apply() {
     assert!(!slot.join(SIDECAR).exists());
     vanilla.load_game(root.path(), 1).unwrap();
 }
+
+/// SPEC-024a Revision 11 §7.8: a sleeper keeps sleeping when the player
+/// leaves its map and comes back, and through a save and a load; its key
+/// is the `[sleeping]` table of `VAULTENG.TOML`, under any preset.
+#[test]
+fn spec024a_rev11_a_sleeper_survives_a_map_change_and_a_save() {
+    let dir = corpus();
+    let mut host = host(dir.path());
+    host.load_map("maps/synth.map").unwrap();
+    let guard = find(&host, CRITTER, None);
+    let id = host.world.get(guard).unwrap().raw.id;
+    host.fall_asleep(guard);
+    assert!(host.world.is_sleeping(guard));
+    host.load_map("maps/second.map").unwrap();
+    // Another map: nothing of the second map sleeps, the key is kept.
+    assert!(host.world.sleeping_critters().is_empty());
+    assert_eq!(host.world.sleepers.len(), 1);
+    host.load_map("maps/synth.map").unwrap();
+    let guard = find(&host, CRITTER, None);
+    assert_eq!(host.world.get(guard).unwrap().raw.id, id);
+    assert!(host.world.is_sleeping(guard));
+    // Saved beside SAVE.DAT, never in it.
+    let rng = host.world.rng.clone();
+    let mut image = host.slot_image(&SaveInfo::default()).unwrap();
+    let sidecar = image
+        .files()
+        .iter()
+        .find(|(name, _)| name == crate::companion::SIDECAR)
+        .map(|(_, bytes)| String::from_utf8(bytes.clone()).unwrap())
+        .unwrap();
+    assert!(
+        sidecar.ends_with(&format!("[sleeping]\n\"SYNTH.SAV:{id}\" = {CRITTER}\n")),
+        "{sidecar}"
+    );
+    assert!(
+        !sidecar.contains("[companion_distance]"),
+        "Vanilla: {sidecar}"
+    );
+    let mut loaded = self::host(dir.path());
+    loaded.world.rng = rng;
+    loaded.load_slot(&mut image).unwrap();
+    let guard = find(&loaded, CRITTER, None);
+    assert!(loaded.world.is_sleeping(guard));
+    // The hash sees it again (SPEC-021 Revision 8 §2.9).
+    assert_eq!(loaded.world.state_snapshot().sleepers.len(), 1);
+    // A load of a slot with no sleeper clears the set.
+    loaded.wake(guard);
+    let mut awake = loaded.slot_image(&SaveInfo::default()).unwrap();
+    assert!(!awake.has_sidecar());
+    host.load_slot(&mut awake).unwrap();
+    assert!(host.world.sleepers.is_empty());
+}
+
+/// SPEC-024a Revision 11 §7.8: a game in which no critter sleeps (or every
+/// sleeper woke) saves byte for byte as before, with no sidecar.
+#[test]
+fn spec024a_rev11_a_save_without_a_sleeper_is_byte_identical() {
+    let dir = corpus();
+    let mut host = host(dir.path());
+    host.load_map("maps/synth.map").unwrap();
+    let before = host.slot_image(&SaveInfo::default()).unwrap();
+    let hash = host.world.state_hash();
+    let guard = find(&host, CRITTER, None);
+    host.fall_asleep(guard);
+    assert_ne!(host.world.state_hash(), hash);
+    host.wake(guard);
+    let after = host.slot_image(&SaveInfo::default()).unwrap();
+    assert!(!after.has_sidecar());
+    assert_eq!(after.files(), before.files());
+    assert_eq!(host.world.state_hash(), hash);
+}

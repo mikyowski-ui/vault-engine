@@ -20,6 +20,7 @@ Important distinctions: a directional-file selector is not a critter's zero-base
 
 ### Revision history
 
+- **R1-rev12 (2026-12-20, engine extension).** SPEC-024a Revision 11's sleeping critters. Section 3.5 step 8: a sleeping defender counts as knocked out (+40). New section 3.11.7: the sleeping pose (animation 20, `ba`, held on its last frame), the stand-up (animation 37, `cj`), the `[Safe rule]` for missing art, and no idle fidget while asleep. A session in which no critter sleeps is unchanged. Decisions D-1 to D-3. Provenance: the implementing side, 2026-12-20, the owner's brief "sleeping critters" (owner decision of 2026-12-20). Sources: the project's own approved specs and the owner's brief. No decompilation, disassembly, re-implementation source or game asset was used; no source path, no 40-character hexadecimal string and no code listing was added.
 - **R1-rev11 (2026-11-27, engine extension).** Owner decisions of 2026-11-27 on the owner brief `docs/extended-art-namespaces.md`, written by the implementing side (the owner ended the spec-author split on 2026-11-01). New section 2.1.1 gives extended art identifiers: bit 31 plus bits 12-23 as the high bits of a 24-bit list row, for the categories whose filename lookup ignores those bits, in a session whose resolved list has more than 4,096 rows; the resolved list (a served list file plus the rows mod layers register, SPEC-024a §2.4); the canonical form; and the constructor that refuses instead of wrapping. New section 2.1.2 gives the `VTLX` tile remap sidecar. New Fixture K holds the brief's vectors A to E. Section 2.1's table and rules are unchanged: every identifier keeps its meaning in a session with no list past 4,096 rows. This revision adds a third tag, `[Safe rule]`, for what the engine does with data it cannot honour. No decompilation, disassembly, re-implementation source or game asset was used.
 - **R1-rev2 (2026-10-18).** Section 3.6 now gives the exact draw range and position of the punch-to-kick draw. Section 3.7 now gives the complete missed-shot bystander algorithm: the line-of-fire stage, the impact fallback, victim selection, hit location, damage, and draw order. Fixtures D and E are added. The raw revision hash was replaced by the label R1.
 - **R1-rev3 (2026-10-19).** Section 3.6 now holds the single authoritative intended-target, onlooker and retaliation rule, which SPEC-009 cites. A surviving conscious unintended victim, whether a missed-shot bystander or a critical-failure random target, makes the retaliation check only when its team differs from the attacker's. Section 3.7 now states that the disabled splash enumeration serves every explosion, so no explosion damages beyond its center target, which matches SPEC-013 §3.10.
@@ -549,7 +550,7 @@ Then apply, in order:
 5. Add 15 for a multihex defender, for all attack types. `[Must-match]`
 6. For a player attacker, apply target-light penalty from the table below. `[Must-match]`
 7. Add any initial scripted combat-request accuracy adjustment. `[Must-match]`
-8. Subtract another 25 if attacker is blind. Add 40 if defender is knocked out or knocked down. `[Must-match]`
+8. Subtract another 25 if attacker is blind. Add 40 if defender is knocked out or knocked down. (R1-rev12) A sleeping defender (SPEC-024a section 7.8) counts as knocked out (D-1). `[Must-match]`
 9. If attacker team differs from player team, apply combat difficulty -20 easy, 0 normal, +20 hard. `[Must-match]`
 10. Cap only the upper result at 95. There is no lower cap at zero or a guaranteed 5-percent floor. `[Must-match]`
 
@@ -1248,6 +1249,10 @@ No flag word changes. An open container is one whose frame is not 0 (SPEC-005 `o
 - **Knockout wake-up.** When a knockout's wake event fires outside combat, it replaces knocked out with knocked down and immediately plays the stand-up: 37 when the current animation is 20, otherwise 36. That clears knocked down. In combat it only marks the critter, which stands up on its turn (section 3.4).
 - **End of combat.** A prone player who is not dead has the wake event removed and stands up at once, unless a script ended combat while the player was knocked out. A player still knocked out at the end of a main-loop pass ends the game (SPEC-014 §3.5).
 
+#### 3.11.7 Sleeping critters (R1-rev12)
+
+`[Must-match]` A critter put to sleep by SPEC-024a section 7.8 stops its own sequence and plays animation 20 (fall back, `ba`, section 2.2), which holds its last frame when it ends, as a knocked-out critter's fall does (section 3.10.6); a sequence's end does not stand it up. When the sequence cannot register, the critter is set on that last frame at once. Waking from animation 20 plays animation 37 (back to standing, `cj`); when it cannot register, or its art is missing, the critter stands at once (D-2). A sleeper plays no idle fidget (section 3.11.2) (D-3). `[Safe rule]`: a critter whose art lacks animation 20 keeps its standing frame and still sleeps, and waking it plays nothing.
+
 ### 3.12 Combat Message Lines
 
 The same routine prints the message-monitor lines (SPEC-014 §3.20) for three things: every combat attack, once its attack animation has finished and just before its damage is applied; every explosion; and scripted damage (`critter_damage`, SPEC-005). Text comes from `combat.msg`. "Dead" below means the critter's stored damage flags already had the dead bit `0x80` before this attack's damage was applied, so a critter that this attack kills still gets its lines. Every line ends with a `.` appended by the engine. `[Must-match]`
@@ -1542,6 +1547,14 @@ All lists are synthetic, one name per LF-terminated line.
 **Vector D (refused at launch).** `[[art]] index = 2` over a 3-row list; two layers both registering scenery row 5000; `[[art]] category = "critters" index = 4096`; `[[protos]] index = 0`; a `[[protos]]` index at or below the served prototype list's entry count; a `[[tile_remap]]` whose sidecar is missing or fails section 2.1.2.
 
 **Vector E (tile remap).** The sidecar `56 54 4C 58 00 01 00 01 0F A0 00 00 13 88` maps local index 4000 to row 5000 of a 5,001-row tile list. Floor index `0x0FA0` draws row 5000; `0x0FA1` draws row 4001.
+
+## Decisions (R1-rev12)
+
+| ID | Decision | Class | Why |
+| --- | --- | --- | --- |
+| D-1 | A sleeping defender gives the knocked-out +40 to hit, whether or not its combat-result flags are set | Owner instruction (2026-12-20) | The brief's to-hit rule; the state is kept outside the flags (SPEC-024a section 7.8) |
+| D-2 | The pose is animation 20 held on its last frame, and waking plays 37 | Owner instruction (2026-12-20), checked against section 2.2 | Section 3.10.6 pairs 37 with 20 for getting up |
+| D-3 | A sleeper does not idle-fidget | Implementing-side default | A fidget plays the standing animation and would stand the sleeper up for a moment |
 
 ## 5. Clean-Room Verification Checklist
 - [x] Zero C/C++ code snippets or struct definitions included

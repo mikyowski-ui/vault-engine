@@ -576,11 +576,20 @@ impl<A: WorldAssets> WorldHost<A> {
         // (`SAVE.DAT` keeps SPEC-008's layout). Only an enhanced save with
         // settings to keep writes it; any other save removes an old one, so
         // an overwritten slot never carries stale settings.
-        let sidecar = self.preset() == crate::EnginePreset::Enhanced
+        // SPEC-024a Revision 11 §7.8: the sleepers' table is written under
+        // any preset, and only when some critter sleeps, so a game with no
+        // sleeper saves exactly as before.
+        let enhanced = self.preset() == crate::EnginePreset::Enhanced
             && !(self.world.companion_distance.is_empty() && self.world.enhanced.is_empty());
-        if sidecar {
-            let text = crate::companion::write_sidecar(&self.world.companion_distance)
-                + &crate::doors::write_table(&self.world.enhanced.opened_doors);
+        let sleepers = !self.world.sleepers.is_empty();
+        if enhanced || sleepers {
+            let mut text = if enhanced {
+                crate::companion::write_sidecar(&self.world.companion_distance)
+                    + &crate::doors::write_table(&self.world.enhanced.opened_doors)
+            } else {
+                String::from("# Vault Engine state (SAVE.DAT is unchanged).\n")
+            };
+            text += &crate::sleep::write_table(&self.world.sleepers);
             files.push((crate::companion::SIDECAR.to_string(), text.into_bytes()));
         }
         // SPEC-024b §5.8: under sfall mode the sidecar is always written,
@@ -703,24 +712,26 @@ impl<A: WorldAssets> WorldHost<A> {
         let sfall = self.read_sfall_sidecar(files)?;
         // The `enhanced` sidecar, read (and validated) under Enhanced only;
         // a slot without one has no companion settings or opened doors.
-        let (distances, enhanced) = if self.preset() == crate::EnginePreset::Enhanced {
-            match files.read_file(crate::companion::SIDECAR)? {
-                Some(bytes) => {
-                    let text = String::from_utf8(bytes).map_err(|_| {
-                        WorldError::Invalid(format!("{} is not text", crate::companion::SIDECAR))
-                    })?;
-                    (
-                        crate::companion::parse_sidecar(&text).map_err(WorldError::Invalid)?,
-                        crate::doors::EnhancedState {
-                            opened_doors: crate::doors::parse_table(&text)
-                                .map_err(WorldError::Invalid)?,
-                        },
-                    )
-                }
-                None => Default::default(),
-            }
-        } else {
-            Default::default()
+        // Its `[sleeping]` table (SPEC-024a Revision 11 §7.8) is read under
+        // any preset.
+        let sidecar = match files.read_file(crate::companion::SIDECAR)? {
+            Some(bytes) => Some(String::from_utf8(bytes).map_err(|_| {
+                WorldError::Invalid(format!("{} is not text", crate::companion::SIDECAR))
+            })?),
+            None => None,
+        };
+        let (distances, enhanced) = match &sidecar {
+            Some(text) if self.preset() == crate::EnginePreset::Enhanced => (
+                crate::companion::parse_sidecar(text).map_err(WorldError::Invalid)?,
+                crate::doors::EnhancedState {
+                    opened_doors: crate::doors::parse_table(text).map_err(WorldError::Invalid)?,
+                },
+            ),
+            _ => Default::default(),
+        };
+        let sleepers = match &sidecar {
+            Some(text) => crate::sleep::parse_table(text).map_err(WorldError::Invalid)?,
+            None => Default::default(),
         };
         self.install_sfall = sfall;
         let applied = match tables {
@@ -732,6 +743,8 @@ impl<A: WorldAssets> WorldHost<A> {
         self.sfall_restored();
         self.world.companion_distance = distances;
         self.world.enhanced = enhanced;
+        self.world.sleepers = sleepers;
+        self.world.restamp_sleepers();
         Ok(())
     }
     /// SPEC-018 §7: restore a validated Fallout 2 slot: its world state is

@@ -848,7 +848,7 @@ fn losing_critter_state_reports_vanished_fields() {
         panic!("expected a change")
     };
     // Every critter field but the already-absent level.
-    assert_eq!(fields.len(), 12);
+    assert_eq!(fields.len(), 13);
     assert!(fields.iter().all(|change| change.new == "-"));
     assert_eq!((fields[0].field, fields[0].old.as_str()), ("hp", "12"));
 }
@@ -874,7 +874,23 @@ fn object_tables_are_fixed_column() {
     let detail = render_object_detail(&raider_view[0]);
     assert!(detail.starts_with("object 0x10002\n  id: 3\n  pid: 0x01000007\n"));
     assert!(detail.contains("  team: 3\n"));
-    assert!(detail.ends_with("  party: false\n"));
+    assert!(detail.ends_with("  party: false\n  sleeping: false\n"));
+}
+
+/// SPEC-024a Revision 11 §7.8: the inspector shows a sleeper.
+#[test]
+fn the_critter_inspector_shows_a_sleeper() {
+    let (mut world, [.., raider]) = populated();
+    let key = world.sleep_key(raider).unwrap();
+    world.sleepers.insert(key);
+    let objects = snapshot_objects(&world, &ObjectFilter::default());
+    let critters = render_critters(&objects);
+    assert!(
+        critters.ends_with("0x10002    12   8    3   4   -1      2    0 yes   asleep raider\n"),
+        "{critters}"
+    );
+    let raider_view = snapshot_objects(&world, &ObjectFilter::default().reference(raider));
+    assert!(render_object_detail(&raider_view[0]).ends_with("  sleeping: true\n"));
 }
 
 // --- inspector facade ---------------------------------------------------
@@ -1085,6 +1101,8 @@ fn spec024a_mod_words_decode_with_their_names() {
         (0x830c, "mod_speak"),
         (0x830d, "mod_play_sfx_at"),
         (0x830e, "mod_add_karma"),
+        (0x830f, "mod_set_sleeping"),
+        (0x8310, "mod_is_sleeping"),
         (0x8320, "mod_reader_open"),
         (0x8321, "mod_reader_last"),
         (0x8322, "mod_reader_exists"),
@@ -1097,7 +1115,7 @@ fn spec024a_mod_words_decode_with_their_names() {
         assert_eq!(instruction.mnemonic(), name);
         assert_eq!(instruction.text(), format!("{name} {word:#06x}"));
     }
-    for word in [0x82ff, 0x830f, 0x831f, 0x8323] {
+    for word in [0x82ff, 0x8311, 0x831f, 0x8323] {
         assert_eq!(classify_in(&words, word), None, "{word:#06x}");
         assert_eq!(
             decode_in(&op(word), 0, &words),
@@ -1110,7 +1128,7 @@ fn spec024a_mod_words_decode_with_their_names() {
     // A word in no catalog keeps its old rendering.
     let bogus = Instruction {
         address: 0,
-        word: 0x830f,
+        word: 0x8311,
         immediate: None,
         mode: None,
     };
@@ -1236,7 +1254,7 @@ fn the_session_decides_what_a_word_means() {
     assert_eq!(mnemonic_with(sfall, 0xc001), "push.int");
 }
 
-/// SPEC-024a §7.1: `0x8300`-`0x830E` under manifest scripting, in either
+/// SPEC-024a §7.1: `0x8300`-`0x8310` under manifest scripting, in either
 /// profile and with or without sfall mode, and the rest of the range never.
 #[test]
 fn mod_words_follow_manifest_scripting_in_every_mode() {
@@ -1256,7 +1274,9 @@ fn mod_words_follow_manifest_scripting_in_every_mode() {
             assert_eq!(reader.text(), "mod_reader_open 0x8320");
             let karma = decode_with(&op(0x830e), 0, mode).unwrap();
             assert_eq!(karma.text(), "mod_add_karma 0x830e");
-            for word in [0x830f, 0x831f, 0x8323, 0x83ff] {
+            let sleeping = decode_with(&op(0x8310), 0, mode).unwrap();
+            assert_eq!(sleeping.text(), "mod_is_sleeping 0x8310");
+            for word in [0x8311, 0x831f, 0x8323, 0x83ff] {
                 assert_eq!(classify_with(mode, word), None, "{word:#06x}");
             }
         }

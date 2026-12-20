@@ -47,12 +47,17 @@ impl EnhancedState {
 /// The sidecar's `[opened_doors]` table, one `"<map>:<object id>" = <PID>`
 /// line per door; nothing when there are none.
 pub fn write_table(doors: &BTreeSet<DoorKey>) -> String {
-    if doors.is_empty() {
+    write_keys(TABLE, doors)
+}
+/// A sidecar table of stable object keys (the doors', and the sleepers' of
+/// [`crate::sleep`]); nothing when there are none.
+pub fn write_keys(table: &str, keys: &BTreeSet<DoorKey>) -> String {
+    if keys.is_empty() {
         return String::new();
     }
-    let mut text = format!("[{TABLE}]\n");
-    for door in doors {
-        text += &format!("\"{}:{}\" = {}\n", door.map, door.id, door.pid);
+    let mut text = format!("[{table}]\n");
+    for key in keys {
+        text += &format!("\"{}:{}\" = {}\n", key.map, key.id, key.pid);
     }
     text
 }
@@ -61,6 +66,11 @@ pub fn write_table(doors: &BTreeSet<DoorKey>) -> String {
 /// [`crate::companion::parse_sidecar`]'s); a malformed line is an error
 /// naming it.
 pub fn parse_table(text: &str) -> Result<BTreeSet<DoorKey>, String> {
+    parse_keys(TABLE, text)
+}
+/// The keys a sidecar's `[<table>]` table records; other tables are
+/// skipped, and a malformed line is an error naming it.
+pub fn parse_keys(table: &str, text: &str) -> Result<BTreeSet<DoorKey>, String> {
     let mut doors = BTreeSet::new();
     let mut inside = false;
     for (index, line) in text.lines().enumerate() {
@@ -79,7 +89,7 @@ pub fn parse_table(text: &str) -> Result<BTreeSet<DoorKey>, String> {
             .strip_prefix('[')
             .and_then(|line| line.strip_suffix(']'))
         {
-            inside = name.trim() == TABLE;
+            inside = name.trim() == table;
             continue;
         }
         if !inside {

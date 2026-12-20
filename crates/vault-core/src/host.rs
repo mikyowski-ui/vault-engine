@@ -656,6 +656,8 @@ impl<A: WorldAssets> WorldHost<A> {
         // SPEC-019 §3.14: dead members leave the party before the map is
         // left, and stay on it as corpses.
         self.drop_dead_members();
+        // SPEC-024a Revision 11 §7.8: the party leaves awake.
+        self.wake_departing_party();
         self.building_animation = None;
         // SPEC-013 §2.5 map-exit handlers for explosives and sneak.
         self.skill_map_exit()?;
@@ -2181,6 +2183,22 @@ impl<A: WorldAssets> WorldHost<A> {
                 Err(WorldError::Invalid("skill request rejected".into()))
             };
         }
+        // SPEC-013 R1-rev11: a sleeping critter is never looted by a
+        // click. The player's use of one is a talk; any other use of one is
+        // refused.
+        let action = if action == ObjectAction::Use
+            && target_category == Category::Critter
+            && self.world.is_sleeping(target)
+        {
+            if actor != self.world.player || self.world.combat {
+                return Err(WorldError::Invalid(
+                    "a sleeping critter is not looted".into(),
+                ));
+            }
+            ObjectAction::Talk
+        } else {
+            action
+        };
         if action == ObjectAction::Pickup && target_category != Category::Item {
             return Err(WorldError::Invalid("only items can be picked up".into()));
         }
@@ -2412,6 +2430,12 @@ impl<A: WorldAssets> WorldHost<A> {
             return Err(WorldError::Invalid(
                 "dialogue entry refused in combat".into(),
             ));
+        }
+        // SPEC-013 R1-rev11: a sleeper whose script has no `talk_p_proc`
+        // wakes on the click; one that has it talks without waking.
+        if self.world.is_sleeping(target) && !self.sleeper_takes_talk(target) {
+            self.wake(target);
+            return Ok(());
         }
         // Dialogue entry: tile-distance limit 12 and a reachability path.
         let reachable = match (

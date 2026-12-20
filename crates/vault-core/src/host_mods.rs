@@ -413,6 +413,10 @@ impl<A: WorldAssets> WorldHost<A> {
             }
             // Revision 10: `mod_add_karma(amount)`.
             MOD_ADD_KARMA => Some(SfallValue::Int(self.mod_add_karma(int(0)))),
+            // Revision 11: the sleeping words (§7.8).
+            crate::sleep::MOD_SET_SLEEPING | crate::sleep::MOD_IS_SLEEPING => {
+                Some(self.mod_sleep_word(row.id, args))
+            }
             // Revision 7: the reader words.
             0x8320..=0x8322 => self.reader_word(vm, row.id, args),
             _ => None,

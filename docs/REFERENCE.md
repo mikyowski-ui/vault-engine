@@ -3736,6 +3736,15 @@ report gains `"saves":[{"command_id":40,"kind":"save","slot":"ncr_branch"}]`. Th
 random generator is not saved, so a run started from a branch point repeats itself
 exactly, but matches the unbroken run only where no random draw differs.
 
+A log can check that a critter is asleep (SPEC-021 section 3.15):
+
+```json
+{"command_id":41,"kind":"check","sleeping":16,"expect":true}
+```
+
+The report gains `"checks":[{"command_id":41,"object":16,"sleeping":true}]`. With
+`expect`, a different state, or no such critter, stops the replay with status 1.
+
 ```sh
 # Headless: no window, GPU, audio or sleeping. Status 1 on a failure.
 vault-platform --autoplay-headless --corpus-dir DATA --preview-map maps/NAME.map \
@@ -4251,8 +4260,8 @@ Setup runs after a new game or a load, before the first Simulation phase: sfall'
 `hs_` scripts and `gl*` scripts, then for each scripted layer, lowest first, its rows
 attach, its global scripts load, and its other scripts load. Registration is not saved.
 
-**Words.** `0x8300..=0x83FF` is reserved. These fourteen are in the set only with manifest
-scripting on. `0x830B..=0x831F` and `0x8323..=0x83FF` are refused at load, so a script needing a word this
+**Words.** `0x8300..=0x83FF` is reserved. These twenty are in the set only with manifest
+scripting on. `0x8311..=0x831F` and `0x8323..=0x83FF` are refused at load, so a script needing a word this
 engine lacks takes the refused path rather than failing partway. Operands follow
 sfall's value model, with sfall mode on or off: a failed operand pops them all, has no
 effect, writes a diagnostic, and the word pushes its default. The F9 trace shows these
@@ -4275,6 +4284,8 @@ words by mnemonic in a program with manifest scripting on.
 | `0x830C` | `mod_speak` | sound, object | I | Plays `sound/speech/<sound>` from a mod layer at the object, as a voiced bark beside its `float_msg`. 1 when played; 0 for a null or dead object, a bad name, or no layer holding the file |
 | `0x830D` | `mod_play_sfx_at` | name, object | I | Plays a sound effect at the object, with the name read as `play_sfx` reads it (a name ending `.ogg` from layers only). 1 or 0 as `mod_speak` |
 | `0x830E` | `mod_add_karma` | amount | I | Adds to the karma the character screen shows, and pushes the new value: under `fallout2` the player sheet's karma, under `fallout1` campaign variable 155. No floor at 0, so it can go negative. 0 with a diagnostic when there is nowhere to add |
+| `0x830F` | `mod_set_sleeping` | on, critter | I | Puts the critter to sleep (on nonzero) or wakes it. 1 when the state changed, 0 when it was already so; 0 with a diagnostic for a null or gone object, a non-critter, the player, a dead critter, or putting to sleep a critter in combat |
+| `0x8310` | `mod_is_sleeping` | critter | I | 1 when the critter sleeps, else 0 |
 | `0x8320` | `mod_reader_open` | object, id | I | Opens the reader `id` (a `[[readers]]` row); the program waits, and the reader's result is pushed when it closes. -1 at once when the id is not registered, in a hook member or setup, or with another modal screen open |
 | `0x8321` | `mod_reader_last` | none | S | The id of the last entry acted on in the most recent reader, or `""` |
 | `0x8322` | `mod_reader_exists` | id | I | 1 when an enabled layer registers `id`, else 0 |
