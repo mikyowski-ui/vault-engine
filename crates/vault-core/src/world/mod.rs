@@ -324,6 +324,17 @@ pub enum WorldEffect {
     },
     Speech(Vec<u8>),
     StopSpeech,
+    /// SPEC-010 Revision 3 §7.3: a dialogue reply's speech with no talking
+    /// head, the audio path a mod layer serves (`sound/speech/...`). It
+    /// plays on the speech channel with no lip file; presentation only.
+    HeadlessSpeech(String),
+    /// SPEC-010 Revision 3 §7.4-7.5: an effect-channel sound at the audio
+    /// path `path`, its level from the §3.11 relative volume of `object`
+    /// (`mod_speak` and `mod_play_sfx_at`); presentation only.
+    ObjectSound {
+        path: String,
+        object: ObjectRef,
+    },
     /// A SPEC-012 game movie that was found and marked played.
     Movie(crate::movie::MovieRequest),
     /// A palette fade to black (`out`) or to the game palette, over

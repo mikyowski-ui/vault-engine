@@ -74,6 +74,11 @@ pub(crate) struct TestAssets {
     pub replaced: Arc<std::sync::Mutex<BTreeMap<u32, Arc<Prototype>>>>,
     /// SPEC-024a Revision 7: registered readers by id.
     pub readers: BTreeMap<String, crate::ui::reader::RegisteredReader>,
+    /// How many mod layers these assets report.
+    pub layers: usize,
+    /// Audio files the mod layers hold, as lower-case paths (SPEC-010
+    /// Revision 3): an `.acm` request also finds its same-stem `.ogg`.
+    pub layer_audio: BTreeSet<String>,
 }
 impl TestAssets {
     /// Every art exists but the `missing` animations.
@@ -99,6 +104,14 @@ impl TestAssets {
     }
 }
 impl WorldAssets for TestAssets {
+    fn mod_layers(&self) -> usize {
+        self.layers
+    }
+    fn layer_audio(&self, path: &str) -> bool {
+        let path = path.to_ascii_lowercase();
+        let ogg = path.strip_suffix(".acm").map(|stem| format!("{stem}.ogg"));
+        self.layer_audio.contains(&path) || ogg.is_some_and(|ogg| self.layer_audio.contains(&ogg))
+    }
     fn reader(&self, id: &str) -> Option<crate::ui::reader::RegisteredReader> {
         self.readers.get(id).cloned()
     }

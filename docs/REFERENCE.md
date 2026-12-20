@@ -2886,6 +2886,17 @@ game is untouched: the base data is never searched for `.ogg`.
   idles between speeches as a listed head with that count does; a row
   without the keys has no fidget animations and logs `head N has no
   fidget art to select` once idle.
+- **Speakers without a head (SPEC-010 section 7).** A dialogue line whose
+  message has a sound field plays it as speech even when no talking head is
+  shown, from `sound/speech/<name>` (`.acm`, then `.ogg`). The name may hold
+  `/` subfolders. Such speech is read from mod layers only, so the base games
+  stay silent there as before. It has no mouth and no `.LIP`, and a new line
+  or closing the dialogue stops it.
+- **Voiced barks and positioned sounds.** `mod_speak` and `mod_play_sfx_at`
+  (SPEC-024a section 7.7) play a layer's speech file or a sound effect at an
+  object. Their volume follows the object-effect distance rule, they use the
+  effect channel with its four-sound limit, and they never cut the dialogue
+  speech.
 - **Replays and hashes.** Audio is outside every hash, save and replay digest.
 
 ### Extended art identifiers and added rows (SPEC-007 section 2.1.1, SPEC-024a section 2.4)
@@ -3705,6 +3716,26 @@ the player's team, and their teammates. A neutral in combat, such as a hostage, 
 left alone, and once no hostile is left the bot asks to end combat. A neutral that
 turns on the player is fought from then on.
 
+A log can also save and load (SPEC-021 section 3.14), so a long played run can be
+cut at a branch point and later runs can start there:
+
+```json
+{"command_id":40,"kind":"save","slot":"ncr_branch"}
+{"command_id":1,"kind":"load","slot":"ncr_branch"}
+```
+
+A slot name is 1 to 32 characters of letters, digits, `_` and `-`. `slot01` to `slot10`
+are the game's numbered slots and `quicksav` is the quick-save slot; any other name is
+a branch slot the in-game screens do not list. Save and load work as the game's own
+do. A save's description is the slot name. Slots live in memory for that run unless
+`--replay-saves DIR` names a save folder, laid out like `--save-dir`'s, which keeps
+them for later runs. The in-game save and load screens and quick save and load in the
+replay also use DIR. A `load` may be the first record: it replaces the starting world.
+A bad name or a missing slot stops the replay with status 1, naming the command. The
+report gains `"saves":[{"command_id":40,"kind":"save","slot":"ncr_branch"}]`. The
+random generator is not saved, so a run started from a branch point repeats itself
+exactly, but matches the unbroken run only where no random draw differs.
+
 ```sh
 # Headless: no window, GPU, audio or sleeping. Status 1 on a failure.
 vault-platform --autoplay-headless --corpus-dir DATA --preview-map maps/NAME.map \
@@ -4241,6 +4272,9 @@ words by mnemonic in a program with manifest scripting on.
 | `0x8309` | `mod_game_mode` | none | I | `get_game_mode`'s bits |
 | `0x830A` | `mod_art_fid` | row, category | I | The canonical art identifier of that row of that art category's resolved list, plain below row 4096 and extended above, or -1 for a row that cannot be addressed |
 | `0x830B` | `mod_character_editor` | mode | I | Opens the character editor over the game: mode 0 on the player's own sheet (as the new game's Modify), mode 1 on a blank sheet with 5 points (as Create). The program waits; 1 is pushed after Done (the sheet becomes the player's) and 0 after Cancel or Esc. -1 at once for another mode, in a hook member or setup, with another modal screen open, or in combat |
+| `0x830C` | `mod_speak` | sound, object | I | Plays `sound/speech/<sound>` from a mod layer at the object, as a voiced bark beside its `float_msg`. 1 when played; 0 for a null or dead object, a bad name, or no layer holding the file |
+| `0x830D` | `mod_play_sfx_at` | name, object | I | Plays a sound effect at the object, with the name read as `play_sfx` reads it (a name ending `.ogg` from layers only). 1 or 0 as `mod_speak` |
+| `0x830E` | `mod_add_karma` | amount | I | Adds to the karma the character screen shows, and pushes the new value: under `fallout2` the player sheet's karma, under `fallout1` campaign variable 155. No floor at 0, so it can go negative. 0 with a diagnostic when there is nowhere to add |
 | `0x8320` | `mod_reader_open` | object, id | I | Opens the reader `id` (a `[[readers]]` row); the program waits, and the reader's result is pushed when it closes. -1 at once when the id is not registered, in a hook member or setup, or with another modal screen open |
 | `0x8321` | `mod_reader_last` | none | S | The id of the last entry acted on in the most recent reader, or `""` |
 | `0x8322` | `mod_reader_exists` | id | I | 1 when an enabled layer registers `id`, else 0 |

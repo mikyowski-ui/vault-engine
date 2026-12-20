@@ -283,6 +283,19 @@ were dead. It was checked the same way and is built into the same section.
 | --- | --- | --- | --- |
 | SPEC-021 | 6 | Section 3.13: the bot attacks only critters hostile to the player, asks to end combat when none is left, and `won` reads hostility the same way | D-57, D-58 (D-55's reading of a hostile replaced) |
 
+Engine Wave 2B-6, of 2026-12-20, was built from the owner's parity plan for the
+converted Fallout 3 and New Vegas worlds (its engine list: voice for mods,
+`PlaySound3D`, the karma display, and save and load in story runs). The plan was
+checked before use: it holds no source path, no 40-character hash and no code listing.
+The implementing side turned its items into the rules below and recorded each choice
+as a decision. Its tests use synthetic fixtures only.
+
+| Spec | Revision | What it records | Decisions |
+| --- | --- | --- | --- |
+| SPEC-010 | 3 | Section 7: speech without a talking head and voiced barks from mod layers only, and effects positioned at an object | D-30 to D-38 |
+| SPEC-024a | 10 | Section 7.7: words `0x830C` `mod_speak`, `0x830D` `mod_play_sfx_at` and `0x830E` `mod_add_karma` | D-80 to D-85 |
+| SPEC-021 | 7 | Section 3.14: the replay's `save` and `load` records, `--replay-saves` and the report's `saves` rows | D-59 to D-66 |
+
 **Which text is canonical (owner instruction, 2026-12-01).** Since the Team A/B split
 ended on 2026-11-01, the specs in `specs/approved/` of this repository are the canonical
 ones. A research-vault revision no longer supersedes them by arriving: it replaces a

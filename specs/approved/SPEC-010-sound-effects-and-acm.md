@@ -19,6 +19,8 @@ Compatibility tags follow project policy. **[Must-match]** marks behavior an imp
 
 **Revision 2 (2026-12-01)** adds section 6, Ogg Vorbis audio in mod layers: the portable decoder, its refusals, the conversion to the mixer's format and the loop comments. It changes nothing in sections 1 to 5, and a session with no Ogg file in a layer decodes and plays exactly what it did. Section 6 is written by the implementing side on the owner's brief of 2026-12-01 (`docs/ogg-audio-streaming.md`), from public format documents only; its provenance and decisions are in sections 6.1 and 6.12.
 
+**Revision 3 (2026-12-20)** adds section 7, mod-layer voices and positioned sounds: dialogue speech with no talking head, the voiced bark of SPEC-024a's `mod_speak`, and the positioned effect of its `mod_play_sfx_at`. It changes nothing in sections 1 to 6. A session with no mod layer, or whose scripts never call those words, plays exactly what it did, sample for sample. Its provenance, revision history and decisions are in sections 7.1 and 7.8.
+
 Out of scope: background-music streaming and fade control, the decoded-effect cache, and the script-opcode wrappers. Volume levels and their mapping to device attenuation are in section 3.13. Talking-head art selection, fidgets, and the phoneme-to-frame table are in SPEC-006 section 3.11; this document gives only the lip-sync timing that drives them. The wrappers are covered by SPEC-005 by opcode number (`0x80A3`, `0x80A5`, `0x813D`-`0x8142`); this document gives the name builders those opcodes call. Animation suffix letters are defined in SPEC-007 section 2.2, prototype layouts in SPEC-003, archive lookup in SPEC-008, and message sound fields in SPEC-002.
 
 ## 2. Binary Layout / Data Format (Byte Offset Tables)
@@ -678,6 +680,8 @@ Update notes (2026-10-23): section 3.11 states that the on-screen test has no el
 
 Update notes (2026-12-01): Revision 2 adds section 6 (Ogg Vorbis audio in mod layers) with its own vectors (section 6.10) and decisions (section 6.12). Sections 1 to 5, their vectors and their tags are unchanged.
 
+Update notes (2026-12-20): Revision 3 adds section 7 (mod-layer voices and positioned sounds) with its own vectors (section 7.6) and decisions (section 7.8, D-30 to D-38). Sections 1 to 6, their vectors and their tags are unchanged.
+
 ## 6. Ogg Vorbis Audio in Mod Layers (Revision 2)
 
 ### 6.1 Scope and Provenance
@@ -974,3 +978,100 @@ This subsection is `vault-platform`'s part, with the lookup rule itself in `vaul
 | D-27 | A `.LIP` file is found by the ordinary layered lookup, in whatever layer holds it | Implementing-side default | It is how every other file of a layer is found |
 | D-28 | Loop comments also apply to looping library sounds | Implementing-side default | One loop rule for every streamed voice |
 | D-29 | A talking head from a registered `[[art]]` row of category `heads` (SPEC-024a section 2.4) has fidget counts of 0 and no fidget files are probed | Implementing-side default. **Answered by SPEC-024a Revision 8 (owner instruction, 2026-12-03):** the row may now give its counts with `good_fidgets`, `neutral_fidgets` and `bad_fidgets` (SPEC-024a section 2.4.1, Decision D-70). A row without them keeps this decision's counts of 0 | The row has a file name and no counts; a count of 0 is the case SPEC-006 section 3.11 already defines, so no new draw rule is needed. The owner may want a way to give counts |
+
+## 7. Mod-Layer Voices and Positioned Sounds (Revision 3)
+
+### 7.1 Scope, Provenance and Revision History
+
+**Provenance.** Author: the implementing side, 2026-12-20, as an owner instruction from the owner's parity plan for the converter that turns another game's data into a mod layer (its engine list items "`.ogg` playback for mods (voice, narration, music)" and "`PlaySound3D`"). Source categories: the project's own approved specs (sections 3.9 to 3.13 and 6.13 of this one, SPEC-006 section 3.9, SPEC-024a section 7) and public format documents. No decompilation, disassembly, re-implementation source or game asset was used. The original games play no speech without a talking head and have neither word, so nothing in this section is a claim about them.
+
+**Revision history.**
+
+- **Revision 1.** Sections 1 to 5.
+- **Revision 2 (2026-12-01).** Section 6, Ogg Vorbis in mod layers.
+- **Revision 3 (2026-12-20, the implementing side).** Section 7: headless dialogue speech from mod layers (section 7.3), `mod_speak`'s bark (section 7.4) and `mod_play_sfx_at`'s positioned effect (section 7.5), with vectors MS-1 to MS-18 and Decisions D-30 to D-38. Unchanged: sections 1 to 6, their vectors and tags, and every session with no mod layer.
+
+**Tags in this section.** `[Must-match]`: must be exactly as stated, and leaves every session without a mod layer, or without the new words, exactly as before. `[Safe rule]`: the engine's own exact rule for what the base games never do. `[May-improve]`: a freedom that changes no stated result.
+
+**Module boundary.** The name rule and the layer test are in `vault_formats::sfx`; the requests in `vault_core::host_sound` and the dialogue lookup of SPEC-006 section 3.9; the playback in `vault-platform`'s audio code.
+
+### 7.2 Mod Sound Names and the Layer Test
+
+1. `[Safe rule]` A **mod sound name** is 1 or more bytes, each in `[A-Za-z0-9_./-]`. `/` separates subfolders, for example `fnv/goodsprings/0012ab_1`. A name is refused when it is empty, starts with `/` (absolute), holds a backslash or any other byte outside that set, or has an empty, `.` or `..` segment (so `a//b` and a trailing `/` are refused too). One diagnostic names the refusal.
+2. `[Safe rule]` A **speech name** gives the path `sound/speech/` + name, with `.acm` appended unless the name already ends `.acm` or `.ogg`, compared without case. No 8-character cut applies (section 3.10's stem rule is the head path's).
+3. `[Safe rule]` **The layer test.** A path is served by a layer when some mod layer holds the path itself, or, for a path ending `.acm`, its same-stem `.ogg` (section 6.13 rules 1, 3 and 4). The base data is never consulted, whatever it holds.
+4. `[Must-match]` Playing a served path reads it by section 6.13's lookup, which then finds it in the layers: an `.acm` before an `.ogg` in the highest layer holding either. No `.LIP` file is read.
+
+### 7.3 Headless Dialogue Speech
+
+1. `[Safe rule]` **When.** SPEC-006 section 3.9's speech-enabled lookup (reply text at display time, `message_str`, Ask About answers) runs in a talk session whose open dialogue shows no talking head, and the message's sound field is not empty. With a talking head, section 3.12 applies unchanged.
+2. `[Must-match]` **No layer, no change.** With no mod layer mounted, nothing happens: no request, no diagnostic. The base games therefore behave exactly as before.
+3. `[Safe rule]` **Request.** With a layer mounted, the sound field is taken as a speech name (section 7.2 item 2). A refused name gives one diagnostic and nothing plays. A name no layer serves plays nothing, silently: a base game's sound field is never voiced from the base data.
+4. `[Safe rule]` **Playback.** The served file plays once on the speech channel, at section 3.13's speech level `trunc(0.69 x speech_volume)` scaled by master volume. It replaces whatever the speech channel plays. There is no lip-sync and no mouth.
+5. `[Safe rule]` **Stopping.** A new speech request (headless or with a head) replaces it; a dialogue choice and the dialogue closing stop it, as they stop any speech.
+6. `[Must-match]` **Determinism.** It is presentation only: it adds nothing to the world's state (no speech or lip-sync state), is never saved, is outside `state_hash`, `combat_hash` and the checkpoint stream, draws no random number, and the dialogue never waits for it.
+
+### 7.4 Voiced Barks (`mod_speak`)
+
+1. `[Safe rule]` The word's name is a speech name (section 7.2 item 2) that must pass the layer test; its object must be live. SPEC-024a section 7.7 gives its pushes and refusals.
+2. `[Must-match]` The served file plays once on the **effect** channel at level `floor(V x sndfx_volume / 32767)`, where V is section 3.11's relative volume of the object (its outermost owner, the on-screen test, then the hex distance against the player's Perception, with no elevation condition), scaled by master volume (section 3.13). It counts toward section 3.9's four-effect limit; a fifth fails at once, with nothing evicted and no message to the script. It never touches the speech channel, so it never interrupts dialogue speech.
+3. `[Must-match]` Presentation only, as section 7.3 item 6.
+
+### 7.5 Positioned Effects (`mod_play_sfx_at`)
+
+1. `[Safe rule]` The name passes the name rule of section 7.2 item 1, then is read as `play_sfx` (`0x80A3`) reads its name: section 3.9's lookup with no owning object (so no gender alias; step 4 still applies), each attempted `sound\sfx\` stem found when the data holds its `.ACM` or a layer its same-stem `.ogg` (section 6.13 rules 1 and 2). A name ending `.ogg` names `sound/sfx/` + name, read as named from the layers only (section 6.13 rule 3).
+2. `[Must-match]` The found file plays as section 7.4 item 2 says: effect channel, the object's section 3.11 volume, the four-effect limit.
+3. `[Must-match]` Presentation only, as section 7.3 item 6.
+
+### 7.6 Synthetic Vectors
+
+Names (`vault_formats::sfx`):
+
+| Vector | Name | Result |
+| --- | --- | --- |
+| MS-1 | `fnv/goodsprings/0012ab_1` | `sound/speech/fnv/goodsprings/0012ab_1.acm` |
+| MS-2 | `bark-01.ogg` | `sound/speech/bark-01.ogg` |
+| MS-3 | `Line.ACM` | `sound/speech/Line.ACM` |
+| MS-4 | empty | Refused: empty |
+| MS-5 | `/abs` | Refused: absolute |
+| MS-6 | `a/../b`, `a//b`, `a/` | Refused: segment |
+| MS-7 | `a\b` | Refused: backslash |
+| MS-8 | `a b`, `a:b` | Refused: byte `0x20`, `0x3a` |
+| MS-9 | effect `fnv/door.OGG`; effect `WAE1XXX1` | `sound/sfx/fnv/door.OGG`; the section 3.9 lookup |
+
+World (one layer holding `sound/speech/fnv/goodsprings/0012ab_1.ogg` and `sound/speech/bark.acm`; a talk session with no head):
+
+| Vector | Input | Result |
+| --- | --- | --- |
+| MS-10 | A reply with sound field `fnv/goodsprings/0012ab_1` | One headless speech of `sound/speech/fnv/goodsprings/0012ab_1.acm`; no speech or lip-sync state, the same random state and state hash |
+| MS-11 | Sound field `basegame`, which only the base data could hold | Nothing, and no diagnostic |
+| MS-12 | Any sound field, no layer mounted | Nothing at all |
+| MS-13 | Sound fields `../escape`, `a\b`, `a b` | One diagnostic each, nothing plays |
+| MS-14 | MS-10 with talking head `harry` | Section 3.12's request for `fnv/goodsprings/0012ab_1`, as before |
+| MS-15 | A choice after MS-10 | Speech stopped |
+
+Shell (the synthetic corpus with one layer):
+
+| Vector | Input | Result |
+| --- | --- | --- |
+| MS-16 | MS-10's speech | The speech channel plays the decoded file at the speech level |
+| MS-17 | An object sound at an object, near and then at hex 0 | Each plays at exactly the level an effect owned by that object gets; the far one is quieter; the speech channel stays silent |
+| MS-18 | Five object sounds at once | Four play |
+
+### 7.7 Required Tests
+
+Vectors MS-1 to MS-18; SPEC-024a's vectors W28 to W36; and, with no layer, every earlier audio test unchanged.
+
+### 7.8 Decisions
+
+| # | Decision | Kind | Reason |
+| --- | --- | --- | --- |
+| D-30 | A reply's sound field with no talking head plays as speech from the mod layers | Owner instruction (2026-12-20, parity plan item "`.ogg` playback for mods") | Converted speakers have no head art |
+| D-31 | Headless speech searches the mod layers only, never the base data, and does nothing without a layer | Owner instruction (2026-12-20) | The base games never play speech without a head, and must not start to |
+| D-32 | No `.LIP` is read and no mouth is drawn; the dialogue does not wait | Owner instruction (2026-12-20) | There is no head to animate |
+| D-33 | Names allow `[A-Za-z0-9_./-]` with `/` subfolders; empty, absolute, `..`, backslash and other bytes are refused with one diagnostic | Owner instruction (2026-12-20) | Converter paths are folder trees; the rest could leave `sound/speech` |
+| D-34 | Empty and `.` segments are refused too, and `.acm` is appended unless the name ends `.acm` or `.ogg` | Implementing-side default | An empty or `.` segment is never needed; the converter can name the Ogg file directly or give a stem |
+| D-35 | Headless speech starts at the same lookup point as head speech (SPEC-006 section 3.9), so `message_str` and Ask About answers voice it as replies do | Implementing-side default | One lookup point for every dialogue speech, as section 3.12 already has |
+| D-36 | The bark plays on the effect channel, at the object's section 3.11 volume, under the four-effect limit | Owner instruction (2026-12-20) | It must not cut dialogue speech; an effect has a distance volume and a speech has not |
+| D-37 | `mod_play_sfx_at` reads names as `play_sfx` (`0x80A3`) does, with no owner | Implementing-side default, on the owner's instruction to read them as the existing sound word does | `play_sfx` is the word whose names the converter already emits; an owner would add the gender alias, which a positioned sound does not want |
+| D-38 | A refused name in a headless reply is diagnosed only with a layer mounted | Implementing-side default | Keeps a session without layers free of new diagnostics |

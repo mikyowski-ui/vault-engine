@@ -1074,3 +1074,28 @@ fn a_full_screen_window_draws_the_bezel_in_place_of_the_world() {
         assert_eq!(*pixel == 0, (240..1680).contains(&x), "{x}");
     }
 }
+
+/// SPEC-021 §3.14: `--replay-saves` names a replay's save root, and needs
+/// `--replay-inputs`.
+#[test]
+fn replay_saves_needs_a_replay() {
+    let args = parse(&[
+        "--replay-inputs",
+        "log.jsonl",
+        "--preview-map",
+        "m.map",
+        "--replay-saves",
+        "branches",
+    ]);
+    assert_eq!(args.replay_saves.as_deref(), Some(Path::new("branches")));
+    assert!(
+        Args::try_parse_from([
+            "vault-platform",
+            "--preview-map",
+            "m.map",
+            "--replay-saves",
+            "branches"
+        ])
+        .is_err()
+    );
+}

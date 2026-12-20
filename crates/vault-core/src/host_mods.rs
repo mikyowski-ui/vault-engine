@@ -3,6 +3,9 @@
 //! chains gain a mod block after the sfall block. This module holds the
 //! session's mods, their settings and log, the setup step of §4.4, and the
 //! words of §7. Nothing here is saved or hashed (§6).
+/// SPEC-024a Revision 10: `mod_add_karma(amount)`.
+pub const MOD_ADD_KARMA: u16 = 0x830e;
+
 use crate::{assets::WorldAssets, host::WorldHost, host_sfall::SfallValue, state_hash::fnv1a64};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -403,9 +406,48 @@ impl<A: WorldAssets> WorldHost<A> {
             }
             // Revision 9: the character editor.
             0x830b => self.character_editor_word(vm, args),
+            // Revision 10: a voiced bark and a positioned effect
+            // (SPEC-010 Revision 3 §7.4-7.5).
+            crate::host_sound::MOD_SPEAK | crate::host_sound::MOD_PLAY_SFX_AT => {
+                self.mod_sound_word(row.id, args)
+            }
+            // Revision 10: `mod_add_karma(amount)`.
+            MOD_ADD_KARMA => Some(SfallValue::Int(self.mod_add_karma(int(0)))),
             // Revision 7: the reader words.
             0x8320..=0x8322 => self.reader_word(vm, row.id, args),
             _ => None,
+        }
+    }
+    /// SPEC-024a Revision 10 §7.7: add `amount` to the karma the
+    /// character screen's Karma folder shows, saturating within `i32` with
+    /// no floor: the player sheet's karma under the Fallout 2 profile,
+    /// campaign variable 155 under Fallout 1. The new value; 0 with one
+    /// diagnostic and nothing changed when there is nowhere to add it.
+    fn mod_add_karma(&mut self, amount: i32) -> i32 {
+        if self.assets.game_profile() == crate::GameProfile::Fallout2 {
+            if let Some(sheet) = self.world.player_sheet_mut() {
+                sheet.karma = sheet.karma.saturating_add(amount);
+                return sheet.karma;
+            }
+            self.world
+                .diagnostic("mod_add_karma: no player sheet; 0".to_owned());
+            return 0;
+        }
+        let slot = self
+            .world
+            .gvars
+            .as_mut()
+            .and_then(|gvars| gvars.get_mut(crate::ui::character::REPUTATION_VAR));
+        match slot {
+            Some(slot) => {
+                *slot = slot.saturating_add(amount);
+                *slot
+            }
+            None => {
+                self.world
+                    .diagnostic("mod_add_karma: no campaign variable 155; 0".to_owned());
+                0
+            }
         }
     }
     /// The caller's value of `key`, or `default`, with one diagnostic per

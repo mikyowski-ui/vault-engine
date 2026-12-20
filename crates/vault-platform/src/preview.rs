@@ -1147,6 +1147,17 @@ impl Vfs for LinkedVfs {
     fn mod_layers(&self) -> usize {
         self.primary.mod_layers()
     }
+    // Mod layers sit only on the primary side: the linked game is base data.
+    fn read_first_in_layers(
+        &self,
+        candidates: &[&str],
+        max_bytes: usize,
+    ) -> Option<Result<vault_formats::vfs::LayerRead, vault_formats::VfsError>> {
+        self.primary.read_first_in_layers(candidates, max_bytes)
+    }
+    fn layers_hold(&self, path: &str) -> bool {
+        self.primary.layers_hold(path)
+    }
 }
 
 /// A loose music directory beside the master database: `sound/music` or

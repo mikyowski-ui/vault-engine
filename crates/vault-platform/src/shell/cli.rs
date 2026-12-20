@@ -83,6 +83,13 @@ pub(crate) struct Args {
     /// stderr and no digest, and exits with status 2.
     #[arg(long, value_name = "FILE", requires = "replay_inputs")]
     checkpoints_expect: Option<PathBuf>,
+    /// With --replay-inputs: the save root of the replay's slots (SPEC-021
+    /// §3.14), `DIR/SAVEGAME/<NAME>` as --save-dir lays them out. The log's
+    /// `save` and `load` records, and its save and load screens and quick
+    /// save and load, use it. Without it the slots live in memory for the
+    /// run only.
+    #[arg(long, value_name = "DIR", requires = "replay_inputs")]
+    replay_saves: Option<PathBuf>,
     /// Record every input command and frame clock as a JSONL input log to
     /// FILE (`-`: standard output), for --replay-inputs. Without it no
     /// input log is written.
@@ -793,12 +800,19 @@ pub(crate) fn run(mut args: Args) -> AppResult<()> {
         if let Some(path) = &args.checkpoints_out {
             std::fs::File::create(path).map_err(|error| format!("{}: {error}", path.display()))?;
         }
+        // SPEC-021 §3.14: the slots live below DIR; without it, the
+        // session's own in-memory store keeps them for the run.
+        if let Some(dir) = &args.replay_saves {
+            args.preview.storage = Some(std::sync::Arc::new(
+                crate::storage::FsStorage::at_save_root(dir),
+            ));
+        }
         let session =
             session::SessionRuntime::start(session::SessionConfig::replay(args.preview.clone()))?
                 .ok_or("--replay-inputs requires a preview asset")?;
         let log =
             std::fs::File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
-        let report = replay::replay_with_checkpoints(
+        let report = replay::replay_with_saves(
             session,
             std::io::BufReader::new(log),
             args.replay_frame.as_deref(),
@@ -806,6 +820,7 @@ pub(crate) fn run(mut args: Args) -> AppResult<()> {
                 out: args.checkpoints_out.clone(),
                 expected,
             },
+            args.replay_saves.clone(),
         )?;
         tracing::info!(
             commands = report.commands,

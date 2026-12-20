@@ -11,6 +11,9 @@ word	mnemonic	pops	push	arg_classes	ret_class	pop_order
 0x8309	mod_game_mode	0	1	-	I	none
 0x830A	mod_art_fid	2	1	I,I	I	row,category
 0x830B	mod_character_editor	1	1	I	I	mode
+0x830C	mod_speak	2	1	O,S	I	sound,object
+0x830D	mod_play_sfx_at	2	1	O,S	I	name,object
+0x830E	mod_add_karma	1	1	I	I	amount
 0x8320	mod_reader_open	2	1	S,O	I	object,id
 0x8321	mod_reader_last	0	1	-	S	none
 0x8322	mod_reader_exists	1	1	S	I	id

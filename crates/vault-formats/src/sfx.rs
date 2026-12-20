@@ -319,6 +319,90 @@ pub fn layer_ogg(vfs: &dyn crate::Vfs, path: &str) -> bool {
     ogg_companion(path).is_some_and(|ogg| vfs.layers_hold(&ogg))
 }
 
+/// SPEC-010 Revision 3 §7.2: why a mod sound name is refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModNameError {
+    Empty,
+    Absolute,
+    /// An empty, `.` or `..` path segment.
+    Segment,
+    Backslash,
+    /// A byte outside `[A-Za-z0-9_./-]`.
+    Character(u8),
+}
+impl std::fmt::Display for ModNameError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Empty => formatter.write_str("the name is empty"),
+            Self::Absolute => formatter.write_str("the name is absolute"),
+            Self::Segment => formatter.write_str("the name has an empty, . or .. segment"),
+            Self::Backslash => formatter.write_str("the name has a backslash"),
+            Self::Character(byte) => write!(formatter, "the name has byte {byte:#04x}"),
+        }
+    }
+}
+/// SPEC-010 Revision 3 §7.2: check a mod sound name. Bytes are
+/// `[A-Za-z0-9_./-]`; `/` separates subfolders; no segment is empty, `.`
+/// or `..`; the name does not start with `/`.
+pub fn check_mod_name(name: &[u8]) -> Result<(), ModNameError> {
+    if name.is_empty() {
+        return Err(ModNameError::Empty);
+    }
+    if name[0] == b'/' {
+        return Err(ModNameError::Absolute);
+    }
+    if let Some(byte) = name
+        .iter()
+        .copied()
+        .find(|byte| !(byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'/' | b'-')))
+    {
+        return Err(if byte == b'\\' {
+            ModNameError::Backslash
+        } else {
+            ModNameError::Character(byte)
+        });
+    }
+    if name
+        .split(|byte| *byte == b'/')
+        .any(|segment| matches!(segment, b"" | b"." | b".."))
+    {
+        return Err(ModNameError::Segment);
+    }
+    Ok(())
+}
+/// `name` with `.acm` appended unless it already ends `.acm` or `.ogg`
+/// (without case), under `directory`.
+fn mod_audio_path(directory: &str, name: &[u8]) -> Result<String, ModNameError> {
+    check_mod_name(name)?;
+    let name = String::from_utf8_lossy(name);
+    let named =
+        strip_extension(&name, ".acm").is_some() || strip_extension(&name, ".ogg").is_some();
+    Ok(if named {
+        format!("{directory}/{name}")
+    } else {
+        format!("{directory}/{name}.acm")
+    })
+}
+/// SPEC-010 Revision 3 §7.2: the speech path of a mod sound name,
+/// `sound/speech/<name>` with `.acm` appended unless the name already ends
+/// `.acm` or `.ogg`.
+pub fn mod_speech_path(name: &[u8]) -> Result<String, ModNameError> {
+    mod_audio_path("sound/speech", name)
+}
+/// SPEC-010 Revision 3 §7.4: an effect name that ends `.ogg` names the
+/// file `sound/sfx/<name>` itself (read from the layers only); `None` for
+/// any other name, which takes the §3.9 lookup.
+pub fn mod_ogg_effect_path(name: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(name).ok()?;
+    strip_extension(text, ".ogg").map(|_| format!("sound/sfx/{text}"))
+}
+/// SPEC-010 Revision 3 §7.2: whether a mod layer serves the audio path
+/// `path` under §6.13 rules 1 and 3 — an `.ogg` path as named, any other
+/// path or its same-stem `.ogg` — never counting the base data.
+pub fn layers_hold_audio(vfs: &dyn crate::Vfs, path: &str) -> bool {
+    vfs.layers_hold(path) || layer_ogg(vfs, path)
+}
+
 pub const FULL_VOLUME: i32 = 32767;
 pub const FAR_VOLUME: i32 = 10922;
 /// §3.11 relative volume: full on screen or within Perception, then

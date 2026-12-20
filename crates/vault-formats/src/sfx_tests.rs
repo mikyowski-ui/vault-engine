@@ -535,3 +535,34 @@ mod ogg_lookup {
         assert_eq!(ogg_companion("acm"), None);
     }
 }
+
+/// SPEC-010 Revision 3 §7.6 vectors MS-1 to MS-9: mod sound names and the
+/// paths they give.
+#[test]
+fn spec010_rev3_mod_sound_names() {
+    assert_eq!(
+        mod_speech_path(b"fnv/goodsprings/0012ab_1").unwrap(),
+        "sound/speech/fnv/goodsprings/0012ab_1.acm"
+    );
+    assert_eq!(
+        mod_speech_path(b"bark-01.ogg").unwrap(),
+        "sound/speech/bark-01.ogg"
+    );
+    assert_eq!(
+        mod_speech_path(b"Line.ACM").unwrap(),
+        "sound/speech/Line.ACM"
+    );
+    assert_eq!(mod_speech_path(b""), Err(ModNameError::Empty));
+    assert_eq!(mod_speech_path(b"/abs"), Err(ModNameError::Absolute));
+    assert_eq!(mod_speech_path(b"a/../b"), Err(ModNameError::Segment));
+    assert_eq!(mod_speech_path(b"a//b"), Err(ModNameError::Segment));
+    assert_eq!(mod_speech_path(b"a/"), Err(ModNameError::Segment));
+    assert_eq!(mod_speech_path(b"a\\b"), Err(ModNameError::Backslash));
+    assert_eq!(mod_speech_path(b"a b"), Err(ModNameError::Character(b' ')));
+    assert_eq!(mod_speech_path(b"a:b"), Err(ModNameError::Character(b':')));
+    assert_eq!(
+        mod_ogg_effect_path(b"fnv/door.OGG").as_deref(),
+        Some("sound/sfx/fnv/door.OGG")
+    );
+    assert_eq!(mod_ogg_effect_path(b"WAE1XXX1"), None);
+}

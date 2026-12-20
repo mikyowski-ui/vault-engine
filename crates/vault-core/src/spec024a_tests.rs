@@ -656,7 +656,11 @@ fn t4_the_load_time_vectors() {
         (0x830a, false, true, true),
         // Revision 9: the character editor word.
         (0x830b, false, true, true),
-        (0x830c, false, false, false),
+        // Revision 10: the voice, positional-sound and karma words.
+        (0x830c, false, true, true),
+        (0x830d, false, true, true),
+        (0x830e, false, true, true),
+        (0x830f, false, false, false),
         (0x831f, false, false, false),
         // Revision 7: the reader words.
         (0x8320, false, true, true),
@@ -680,7 +684,7 @@ fn t4_the_load_time_vectors() {
         assert_eq!(row.operands.len().to_string(), cells[2], "{line}");
         assert_eq!(usize::from(row.name == cells[1]), 1, "{line}");
     }
-    assert!(table.row(0x830c).is_none());
+    assert!(table.row(0x830f).is_none());
     assert!(table.row(0x8323).is_none());
 }
 /// N13 and N14: accepted, one diagnostic at setup, and nothing runs.

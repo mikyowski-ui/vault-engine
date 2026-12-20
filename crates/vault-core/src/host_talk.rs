@@ -74,6 +74,12 @@ impl<A: WorldAssets> WorldHost<A> {
         let dialogue = &self.world.dialogue;
         dialogue.talking && dialogue.open && dialogue.head.is_some()
     }
+    /// SPEC-010 Revision 3 §7.3: the same session test with no talking
+    /// head shown (an open dialogue of a talk session).
+    pub fn headless_speech_enabled(&self) -> bool {
+        let dialogue = &self.world.dialogue;
+        dialogue.talking && dialogue.open && dialogue.head.is_none()
+    }
     /// SPEC-006 §3.9 the speech-enabled message lookup that every dialogue
     /// speech starts through: reply text at display time, `message_str`,
     /// and Ask About answers. While speech is enabled, a message with a
@@ -86,6 +92,10 @@ impl<A: WorldAssets> WorldHost<A> {
         let message = self.script_message(list, id)?;
         if !message.sound.is_empty() && self.speech_enabled() {
             self.request_speech(&message.sound);
+        } else if !message.sound.is_empty() && self.headless_speech_enabled() {
+            // SPEC-010 Revision 3 §7.3: no talking head; a mod layer's file
+            // may still voice the line.
+            self.request_headless_speech(&message.sound);
         }
         Some(message)
     }

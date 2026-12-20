@@ -181,6 +181,8 @@ mod manifest_dialogue_tests;
 #[cfg(test)]
 mod mod_script_tests;
 #[cfg(test)]
+mod mod_sound_word_tests;
+#[cfg(test)]
 mod motion_tests;
 #[cfg(test)]
 mod movie_tests;

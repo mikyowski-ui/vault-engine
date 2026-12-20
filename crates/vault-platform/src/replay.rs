@@ -29,12 +29,18 @@
 //! the frame is presented. In a log without a leading `surface` record the
 //! simulated frame comes before its record, so the row follows both, and
 //! that step has no presentation after it.
+//!
+//! SPEC-021 §3.14: `save` and `load` records write and read save slots, in
+//! the `--replay-saves` save root or, without it, the session's in-memory
+//! store (see the `saves` child module).
+#[cfg(test)]
+use crate::input::LoggedCommand;
 use crate::{
     AppResult,
     enhanced::{
         EnhancedFrame, EnhancedSettings, GameSpeed, PointerAt, PointerButton, ViewportMode,
     },
-    input::{InputCommand, KeyRepeat, LoggedCommand, ModRecord, WheelUnit},
+    input::{InputCommand, KeyRepeat, ModRecord, WheelUnit},
     map_preview::MapPreview,
     preview::AssetPreview,
     session::{Advance, KeyPress, SessionRuntime},
@@ -170,6 +176,10 @@ pub struct ReplayReport {
     /// when the log has none, so other replays print what they did.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub fights: Vec<FightReport>,
+    /// SPEC-021 §3.14 one row per `save` or `load` record, in log order;
+    /// left out of the JSON when the log has none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub saves: Vec<SaveReport>,
 }
 
 /// SPEC-021 §3.10 what a replay does with its checkpoint stream. Without
@@ -231,6 +241,11 @@ pub struct Replay {
     in_fight: bool,
     /// The rows of the `fight` commands so far.
     fights: Vec<FightReport>,
+    /// The rows of the `save` and `load` records so far.
+    saves: Vec<SaveReport>,
+    /// `--replay-saves`: the save root the session's slots live in; `None`:
+    /// the in-memory store (for the failure messages only).
+    saves_dir: Option<PathBuf>,
     /// Run after each of a fight's frames, with the frame's number.
     #[cfg(test)]
     fight_hook: Option<fn(&mut MapPreview, u64)>,
@@ -287,6 +302,8 @@ impl Replay {
             shift: 0,
             in_fight: false,
             fights: Vec::new(),
+            saves: Vec::new(),
+            saves_dir: None,
             #[cfg(test)]
             fight_hook: None,
             #[cfg(test)]
@@ -297,6 +314,12 @@ impl Replay {
             replay.present()?;
         }
         Ok(replay)
+    }
+
+    /// SPEC-021 §3.14: name the `--replay-saves` save root the session's
+    /// slot storage was given, for the failure messages.
+    pub fn set_saves_dir(&mut self, dir: Option<PathBuf>) {
+        self.saves_dir = dir;
     }
 
     /// The world the replay has reached, if the session shows one.
@@ -382,32 +405,33 @@ impl Replay {
             if line.trim().is_empty() {
                 continue;
             }
-            let logged: LoggedCommand = serde_json::from_str(&line)
+            let (command_id, record) = saves::read_record(&line)
                 .map_err(|error| format!("replay line {}: {error}", number + 1))?;
-            if self.last.is_some_and(|last| logged.command_id <= last) {
+            if self.last.is_some_and(|last| command_id <= last) {
                 return Err(format!(
                     "replay line {}: command_id {} does not follow {}",
                     number + 1,
-                    logged.command_id.get(),
+                    command_id.get(),
                     self.last.map_or(0, CommandId::get)
                 )
                 .into());
             }
-            self.last = Some(logged.command_id);
-            let timed = *self
-                .timed
-                .get_or_insert(matches!(logged.command, InputCommand::Surface { .. }));
+            self.last = Some(command_id);
+            let timed = *self.timed.get_or_insert(matches!(
+                record,
+                Record::Input(InputCommand::Surface { .. })
+            ));
             // SPEC-024a §2.3: before the first step, the record or its
             // absence is compared with the layers.
-            if let InputCommand::ModStack { mods, .. } = &logged.command {
+            if let Record::Input(InputCommand::ModStack { mods, .. }) = &record {
                 self.check_stack(Some(mods))?;
-            } else if !timed || matches!(logged.command, InputCommand::Tick { .. }) {
+            } else if !timed || matches!(record, Record::Input(InputCommand::Tick { .. })) {
                 self.check_stack(None)?;
             }
             if !timed {
                 self.frame(self.now + FRAME_MS, false)?;
             }
-            if let InputCommand::Tick { now_ms } = logged.command
+            if let Record::Input(InputCommand::Tick { now_ms }) = record
                 && now_ms + self.shift < self.now
             {
                 return Err(format!(
@@ -418,7 +442,10 @@ impl Replay {
                 .into());
             }
             if !self.stopped {
-                self.apply(logged.command)?;
+                match record {
+                    Record::Input(command) => self.apply(command)?,
+                    Record::Slot { kind, slot } => self.slot_record(kind, slot)?,
+                }
                 self.commands += 1;
                 if !timed && !self.stopped {
                     self.checkpoint(self.commands)?;
@@ -884,6 +911,7 @@ impl Replay {
             elapsed_ms: self.now,
             state_sha256,
             fights: self.fights,
+            saves: self.saves,
         })
     }
 }
@@ -907,13 +935,29 @@ pub fn replay(
 
 /// [`replay`] with the checkpoint stream `options` asks for. A comparison
 /// that fails ends in [`CheckpointsDiverged`], with no report.
+#[cfg(test)]
 pub fn replay_with_checkpoints(
     session: SessionRuntime,
     log: impl BufRead,
     frame: Option<&std::path::Path>,
     options: CheckpointOptions,
 ) -> AppResult<ReplayReport> {
+    replay_with_saves(session, log, frame, options, None)
+}
+
+/// Replay `log` against `session` with the checkpoint stream `options`
+/// asks for (a comparison that fails ends in [`CheckpointsDiverged`], with
+/// no report). `saves_dir` is the `--replay-saves` save root the session's
+/// slot storage was given (SPEC-021 §3.14).
+pub fn replay_with_saves(
+    session: SessionRuntime,
+    log: impl BufRead,
+    frame: Option<&std::path::Path>,
+    options: CheckpointOptions,
+    saves_dir: Option<PathBuf>,
+) -> AppResult<ReplayReport> {
     let mut replay = Replay::with_checkpoints(session, options)?;
+    replay.set_saves_dir(saves_dir);
     replay.run(log)?;
     replay.finish(frame)
 }
@@ -949,6 +993,17 @@ use fight::FightResult;
 #[cfg(test)]
 #[path = "replay_fight_tests.rs"]
 mod fight_tests;
+
+#[path = "replay_saves.rs"]
+mod saves;
+use saves::Record;
+pub use saves::SaveReport;
+#[cfg(test)]
+use saves::SlotKind;
+
+#[cfg(test)]
+#[path = "replay_saves_tests.rs"]
+mod saves_tests;
 
 #[cfg(test)]
 #[path = "replay_checkpoint_tests.rs"]

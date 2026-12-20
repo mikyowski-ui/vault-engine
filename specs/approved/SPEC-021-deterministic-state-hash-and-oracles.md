@@ -1,6 +1,6 @@
 # SPEC-021: Deterministic State Hash, Combat Sub-Hash, and Trace Oracles
 
-**Status:** approved by the Spec-Author sub-agent (Team A), 2026-10-27, under AGENTS.md "Spec Authoring (Team A)". Revision 4 (Team A, 2026-10-30), with a prose correction of the same day; Revision 5 (owner brief, implemented 2026-12-16); Revision 6 (owner brief addendum, implemented 2026-12-16); see "Revision history".
+**Status:** approved by the Spec-Author sub-agent (Team A), 2026-10-27, under AGENTS.md "Spec Authoring (Team A)". Revision 4 (Team A, 2026-10-30), with a prose correction of the same day; Revision 5 (owner brief, implemented 2026-12-16); Revision 6 (owner brief addendum, implemented 2026-12-16); Revision 7 (owner instruction, implementing side, 2026-12-20); see "Revision history".
 
 **Provenance.** Author: the Spec-Author sub-agent (Team A), 2026-10-27.
 Sources:
@@ -171,6 +171,15 @@ from the written files alone (section 7).
   `won` reads hostility the same way (section 3.13). Supersedes D-55's reading of
   a hostile; adds D-57 and D-58. No stream format, magic, vector or golden
   changes; a fight with no neutral in combat plays as before.
+- **Revision 7 (2026-12-20).** Adds the replay's `save` and `load` records and
+  the `--replay-saves DIR` flag (section 3.14). Provenance: written on the
+  implementing side, 2026-12-20, on the owner's instruction from the owner's
+  parity plan engine list ("`test-story` save and load: shorter runs, branch
+  points"); sources: this spec, SPEC-008's slot layout, SPEC-014's save and load
+  screens and SPEC-023's slot storage. It holds no source path, no 40-character
+  hash and no code listing. Decisions D-59 to D-66. No stream format, magic,
+  vector or golden changes, and a log without the records replays exactly as
+  before. Test T20.
 
 ## Clean-Room Rules for Research Agents
 - Document ONLY binary layouts (byte offsets, endianness, data types), mathematical formulas, state transitions, and observable behavior.
@@ -1110,6 +1119,95 @@ prints no `fights` key, so its output is unchanged. `[Must-match]`
 **Outside a replay.** The world refuses the action, as it refuses a screen
 action it cannot carry out. The agent never chooses it. `[Safe rule]`
 
+### 3.14 The Replay's `save` and `load` Records (Revision 7)
+
+A played run from a new game grows with every scene. Branch points let a run
+stop at a save, and later runs start from it.
+
+**The records.** `[Must-match]` Two record kinds of the input log, with the
+usual `command_id`:
+
+- `{"kind":"save","slot":"<name>"}` writes the current world into slot
+  `<name>`;
+- `{"kind":"load","slot":"<name>"}` loads slot `<name>`.
+
+A name is 1 to 32 characters, each `A`-`Z`, `a`-`z`, `0`-`9`, `_` or `-`. The
+slot's folder is the name in ASCII upper case (D-59), so names compare without
+regard to case, `slot01` to `slot10` are the game's ten numbered slots, and
+`quicksav` is the Enhanced quick-save slot. Any other valid name is a branch
+slot that the in-game screens do not list but a `load` record reads.
+
+**Where the slots live.** `[Must-match]` A replay's slots live in the
+session's slot storage (SPEC-023). With `--replay-saves DIR`, which needs
+`--replay-inputs`, that is the save root `DIR`: slot `<NAME>` is the folder
+`DIR/SAVEGAME/<NAME>`, as `--save-dir` lays out slots (D-60). The in-game save
+and load screens and the quick save and load of the replayed log use it too.
+Without the flag a replay keeps its slots in memory for the run, as it always
+has: a `save` there is read by a later `load` of the same log, and nothing is
+written to any folder, the player's save folder and any `--save-dir`
+included. `[Safe rule]` No replay ever reads or writes the player's own save
+folder unless `DIR` names it.
+
+**Save.** `[Must-match]` The world is written as the player's direct quick
+save (F6) writes it, through the same slot writer, so the slot holds the same
+files and bytes a player's save of that state would. Its fixed fields
+(D-61): the description is the name as written in the log, cut to the 30
+bytes a save header holds; the thumbnail is the current view, scaled as F6's
+direct save scales it; the host date and time are zero, as every engine
+save's are. Writing a slot is part of the run, as a player's save is: it marks
+the current map visited and joins it to the working map set, which the state
+digest covers.
+
+**Load.** `[Must-match]` The slot is read as the direct quick load (F7) reads
+it: validated whole before any state changes, then the world returns to the
+map, the interface bar settles, and the load notice (`misc.msg` 4) shows. The
+frame is then drawn, as the desktop draws it after a load (a `save` changes no
+frame). A `load` may be the log's first record, so a log can start from a
+branch point: the session still starts as the command line asks (the
+`--preview-map` world, or the game's), and the load replaces its world.
+
+**Failures.** `[Must-match]` Each of these ends the replay with status 1 and
+a message that names the record's `command_id`, the record's kind and its
+slot: a name outside the rule above; a session that shows no world (such as
+the game's main menu); a `load` of a slot that does not exist (the message
+says so, and without `--replay-saves` that only a slot saved earlier in the
+run can be loaded); and any refusal of the slot writer or reader, such as a
+slot image that fails validation. A record with no `slot` string is a line
+error, as any malformed record is.
+
+**Frames and checkpoints.** `[Must-match]` The records are records like any
+other (D-62). In a log without a leading `surface` record each has its own
+simulated 16 ms frame before it and its own checkpoint row after it, so the
+row after a `load` holds the loaded world. In a timed log they have no frame
+of their own: they apply between the frames of the `tick` records around
+them, the stream keeps one row per logged `tick`, and the next row covers the
+load. A load does not move the replay's clock or shift later `tick`s.
+
+**The random generator.** `[Must-match]` The world's random generator is not
+part of a save (SPEC-008's slot has no bytes for it). A load keeps the
+generator of the run that loads, as the in-game load does (D-63). Hence:
+
+- a log replays to the same report, hashes and checkpoint stream every time,
+  with or without these records;
+- a run that starts from a branch point matches the unbroken run at the same
+  point only while both runs' generators are in the same state. It is not
+  guaranteed in general: the unbroken run's generator has run through every
+  draw before the save, the later run's only through its own session start.
+  On the synthetic campaign's first map, where nothing draws, the two agree,
+  and so does a run that saves and at once loads (measured, T20). `[Safe rule]` A converter that
+  needs a branch run to equal the unbroken one compares checkpoint streams
+  rather than assuming it (D-64).
+
+**The report.** `[Must-match]` The replay's JSON report gains `saves`, one
+row per record in log order: `command_id`, `kind` (`save` or `load`) and
+`slot`, the name as the log writes it. A log without the records prints no
+`saves` key, so its output is unchanged (D-65).
+
+**Unchanged logs.** `[Must-match]` A log without the records reads, replays,
+digests and checkpoints exactly as before: the records are recognised by
+their `kind` before the input command reader runs, and every other line goes
+to that reader unchanged, with its own error messages (D-66).
+
 ## 4. Required Tests
 
 The implementer writes at least these tests. They use synthetic data only.
@@ -1235,6 +1333,17 @@ The implementer writes at least these tests. They use synthetic data only.
   adapter the second run prints `skipped: no GPU adapter` and passes, unless
   `VAULT_REQUIRE_GPU` is `1` (SPEC-022 section 4). A difference fails the test,
   and is a SPEC-022 section 3.13 defect, not a re-recording.
+- **T20. Save and load records (revision 7).** On the synthetic campaign's
+  first map: slot names map to upper-case folders and bad names are refused; a
+  change, a save, another change and a load leave the saved world, and the
+  report lists both rows; a log without the records prints no `saves` key; a
+  save into a `--replay-saves` root is loaded by a later run whose log starts
+  with the load; a bad name, a missing slot and a malformed record fail with
+  the command's identifier; two runs of a branching log give the same report
+  and stream; a timed log with a load keeps one row per `tick`; a replay
+  without the flag writes no folder, even with `--save-dir`; and on this map,
+  where nothing draws, a later run from a branch point hashes as the unbroken
+  run.
 
 ## 5. Synthetic Test Fixtures (Hex / Text)
 
@@ -2081,6 +2190,39 @@ sentence; D-55's reading of `won` stands.
 - **D-58 (implementing-side default).** `won`'s hostiles are gathered every frame
   while combat runs, so one that turned hostile and then died or fled counts,
   and a neutral never does.
+
+Revision 7 adds these decisions. The records, `--replay-saves`, the `saves`
+report rows and the rule that old logs are unchanged are the owner's
+instruction, from the owner's parity plan engine list, relayed on 2026-12-20;
+the readings below are implementing-side defaults unless marked.
+
+- **D-59 (implementing-side default).** A slot's folder is its name in ASCII
+  upper case. The game's own slot folders are upper case, so the numbered
+  slots and the Enhanced quick-save slot need no second spelling, and one
+  folder spelling keeps a branch name from becoming two folders on a file
+  system that tells case apart.
+- **D-60 (implementing-side default).** `--replay-saves DIR` names a save root,
+  with the slots under `DIR/SAVEGAME`, not the slot folder itself, so a desktop
+  session started with `--save-dir DIR` lists a replay's numbered slots.
+- **D-61 (implementing-side default).** A replay's save takes the name as its
+  description, the current view as its thumbnail and zero host date and time,
+  so its bytes follow from the log alone.
+- **D-62 (owner instruction, with an implementing-side reading).** Each record
+  is timed as every other record is: its own frame in an untimed log, none in
+  a timed one. A record with a frame of its own in a timed log would add a row
+  the log has no `tick` for.
+- **D-63 (implementing-side default).** A load keeps the loading run's random
+  generator, as the in-game load does, rather than reseeding it: the slot has
+  no bytes for it, and reseeding would make a replayed load differ from a
+  played one.
+- **D-64 (implementing-side default).** The spec promises reproducible runs,
+  not equality with the unbroken run, which would need the generator in the
+  slot and a change to SPEC-008's layout. The equality that holds on a map with
+  no draws is tested as a measured fact of the synthetic campaign.
+- **D-65 (owner instruction).** `saves` is left out when empty, as `fights` is.
+- **D-66 (implementing-side default).** The records are read before the input
+  command reader rather than added to it, so that reader, its errors and every
+  existing log stay as they were.
 
 ## 7. Clean-Room Verification Checklist
 

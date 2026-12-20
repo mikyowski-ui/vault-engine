@@ -944,6 +944,37 @@ impl MapPreview {
         self.speaking = started;
         self.host.speech_started(started);
     }
+    /// SPEC-010 Revision 3 §7.3: a reply's speech with no talking head,
+    /// from the mod layer file the world found: the speech channel at
+    /// `trunc(0.69 x V)` of the speech volume, replacing any speech, with
+    /// no lip-sync and nothing reported back to the world.
+    fn play_headless_speech(&mut self, path: &str) {
+        self.sync_volumes();
+        let level = vault_formats::lip::speech_volume(self.volumes.speech);
+        let started = self
+            .sounds
+            .load(&*self.host.assets.vfs, path)
+            .is_some_and(|samples| self.audio.play(samples, level, Channel::Speech, false));
+        self.speaking = started;
+    }
+    /// SPEC-010 Revision 3 §7.4-7.5: `mod_speak` and `mod_play_sfx_at`, the
+    /// file the world found played on the effect channel at the §3.11
+    /// relative volume of `object` (its on-screen test included), under
+    /// the four-effect limit: a fifth fails quietly.
+    fn play_object_sound(&mut self, path: &str, object: ObjectRef) {
+        let Some(samples) = self.sounds.load(&*self.host.assets.vfs, path) else {
+            return;
+        };
+        let on_screen = self.on_screen(object);
+        self.sync_volumes();
+        let level = sfx::applied_volume(
+            self.host.world.effect_volume(Some(object), on_screen),
+            self.volumes.effects,
+        );
+        if !self.audio.play(samples, level, Channel::Effect, false) {
+            tracing::debug!(%path, "object sound not played (silent output or four effects active)");
+        }
+    }
     /// Background music, the platform's entry point for every music
     /// request the world makes (SPEC-008 §3.10: `wind2`, `03wrldmp` and the
     /// city tracks, each `MusicRequest::track(name, looping)`): it replaces

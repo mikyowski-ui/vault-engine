@@ -1,6 +1,6 @@
 # SPEC-024a: Engine Hooks and Mod Scripts
 
-**Status:** approved by the Spec-Author sub-agent (Team A), 2026-10-31, under AGENTS.md "Spec Authoring (Team A)". Revisions 2 and 3 (Team A, 2026-10-31), Revision 4 (2026-11-01, by the implementing side as an owner instruction), Revision 5 (2026-11-27, by the implementing side as owner decisions), Revision 6 (2026-12-01, by the implementing side on the owner brief `docs/manifest-script-dialogue-msg.md`), Revision 7 (2026-12-01, by the implementing side on the owner brief `docs/terminal-and-note-modal.md`), Revision 8 (2026-12-03, by the implementing side on the owner's brief of that date for registered talking heads with fidget counts), and Revision 9 (2026-12-15, by the implementing side as an owner instruction: a word that opens the character editor); see "Revision history".
+**Status:** approved by the Spec-Author sub-agent (Team A), 2026-10-31, under AGENTS.md "Spec Authoring (Team A)". Revisions 2 and 3 (Team A, 2026-10-31), Revision 4 (2026-11-01, by the implementing side as an owner instruction), Revision 5 (2026-11-27, by the implementing side as owner decisions), Revision 6 (2026-12-01, by the implementing side on the owner brief `docs/manifest-script-dialogue-msg.md`), Revision 7 (2026-12-01, by the implementing side on the owner brief `docs/terminal-and-note-modal.md`), Revision 8 (2026-12-03, by the implementing side on the owner's brief of that date for registered talking heads with fidget counts), Revision 9 (2026-12-15, by the implementing side as an owner instruction: a word that opens the character editor), and Revision 10 (2026-12-20, by the implementing side as an owner instruction: voiced barks, positioned sounds and karma); see "Revision history".
 
 **Provenance.** Author: the Spec-Author sub-agent (Team A), 2026-10-31. Sources:
 
@@ -22,6 +22,8 @@ No decompilation, disassembly, re-implementation source, game asset, research-va
 **Provenance of Revision 7.** Owner decisions of 2026-12-01 on the owner brief `docs/terminal-and-note-modal.md` (a data-driven document and terminal reader), with every recommended answer of its section 8 taken, written by the implementing side; the owner ended the Team A/B split on 2026-11-01. Sources: that brief, this spec, SPEC-002, SPEC-005, SPEC-006, SPEC-008, SPEC-013, SPEC-014, SPEC-018, SPEC-020, SPEC-024b, and the engine this side builds. No decompilation, disassembly, re-implementation source or game asset was used.
 
 **Provenance of Revision 9.** Owner instruction of 2026-12-15, given in the engine chat on the converter's beta plan (its work list item 2): a script word that opens the character editor as a modal screen (name, S.P.E.C.I.A.L., tag skills, traits), the calling program waiting until it closes as it does for `mod_reader_open`. There is no separate brief file. Written by the implementing side; the owner ended the Team A/B split on 2026-11-01. Sources: that instruction, this spec (Revision 7's reader word as the model), SPEC-014 sections 3.8 to 3.11 (the creation-mode editor), SPEC-020 section 2.10, SPEC-024b section 4.11 and the engine this side builds. No decompilation, disassembly, re-implementation source or game asset was used.
+
+**Provenance of Revision 10.** Implementing side, 2026-12-20, as an owner instruction from the owner's parity plan for the converter (its engine list items "`.ogg` playback for mods (voice, narration, music)" and "`PlaySound3D`", and the karma gap it calls "gap K"). There is no separate brief file. Sources: the project's own specs (this spec's section 7, SPEC-010 sections 3.9 to 3.13 and 6.13 and its Revision 3 section 7, SPEC-014 and SPEC-019 section 3.9 for the Karma folder) and public format documents. No decompilation, disassembly, re-implementation source or game asset was used.
 
 **Provenance of Revision 8.** Owner instruction of 2026-12-03 (the brief of 2026-12-03), given in the orchestration prompt of Engine Wave 2B-2c with no separate brief file: optional fidget counts on a registered `[[art]]` row of category `heads`, answering SPEC-010 Decision D-29. Written by the implementing side; the owner ended the Team A/B split on 2026-11-01. Sources: that brief, this spec, SPEC-006 section 3.11 (the head list's count columns, the packed head identifier, the fidget file names and the fidget draw), SPEC-010 section 6.13 and its Decision D-29, and the engine this side builds. No decompilation, disassembly, re-implementation source or game asset was used.
 
@@ -71,6 +73,11 @@ No decompilation, disassembly, re-implementation source, game asset, research-va
   - **New section 7.6.** The editor's opening, refusals, result and determinism (Decisions D-74 to D-79).
   - **Section 10 item 19.** Its required tests.
   - **Unchanged.** Every hook, chain rule, earlier word and vector, manifest grammar and saved or hashed value. A session that never calls the word behaves exactly as before.
+- **Revision 10 (2026-12-20, the implementing side).** Owner instruction from the converter's parity plan: a voiced bark, a sound positioned at an object, and a karma word.
+  - **Sections 7.1 and 7.3, and `mod-words.tsv`.** Words `0x830C` `mod_speak`, `0x830D` `mod_play_sfx_at` and `0x830E` `mod_add_karma`, dispatch indices 780 to 782, in the set only with manifest scripting on. The words refused at load are now `0x830F..=0x831F` and `0x8323..=0x83FF`, and the refused example word of the load-time vectors is `0x830F`.
+  - **New section 7.7.** The three words' rules (Decisions D-80 to D-85). The two sound words follow SPEC-010 Revision 3 section 7.
+  - **Sections 9.4 and 10.** Vectors W28 to W40 and item 20.
+  - **Unchanged.** Every hook, chain rule, earlier word and vector, and the manifest grammar. A session that never calls the words behaves exactly as before; the sound words are presentation only, and `mod_add_karma` writes only values that were already saved.
 
 ## Clean-Room Rules for Spec Authors
 
@@ -94,7 +101,7 @@ This spec defines:
 3. how scripts attach, and how global scripts load (section 4);
 4. the order of a chain, how returns combine, and what an error does (section 5);
 5. the determinism rules (section 6);
-6. the reserved word range and its fourteen words (section 7);
+6. the reserved word range and its eighteen words (section 7);
 7. since Revision 5, the art, prototype and tile-remap rows a manifest registers (section 2.4);
 8. since Revision 7, the document and terminal readers a manifest registers (section 2.6).
 
@@ -130,7 +137,7 @@ These amendments apply only while manifest scripting is on. SPEC-024b and SPEC-0
 | SPEC-024b section 6.2, who may register | A manifest script counts as a global script |
 | SPEC-024b section 6.20 and Decision D-24 | No change: the 20 tier P2 hooks stay inert in both blocks. Revision 1's exception for `HOOK_ADJUSTFID` is gone, because SPEC-024b Revision 4 gives that hook a boundary |
 | SPEC-024b section 1, invariant | With sfall mode off, a hook point can run for manifest members. `hs_*.int`, sfall's words, arrays, and the sidecar still do not exist |
-| SPEC-017 section 2.1 and SPEC-024b section 3.2 | Dispatch indices 768 to 778 and (Revision 7) 800 to 802 are registered slots (section 7.1). Every other index those sections call unregistered stays so |
+| SPEC-017 section 2.1 and SPEC-024b section 3.2 | Dispatch indices 768 to 778, (Revision 9) 779, (Revision 10) 780 to 782 and (Revision 7) 800 to 802 are registered slots (section 7.1). Every other index those sections call unregistered stays so |
 | SPEC-007 sections 2.1.1 and 2.1.2 (Revision 5) | Not limited to manifest scripting: a layer's `[[art]]` rows extend the resolved art lists, and a `[[tile_remap]]` row gives a map its `VTLX` sidecar, whenever the layer is enabled (section 2.4) |
 | SPEC-017 section 5.2 rule 107 (Revision 5) | Its extended-identifier case (SPEC-017 Revision 7, Decision 52) applies in any session with a list past 4,096 rows |
 
@@ -630,10 +637,10 @@ So two runs of one log, with the same layers, give identical checkpoint streams 
 | `0x8300..=0x83FF` | **This spec** | New |
 | `0x8400` and up | None | Bits 10 to 14 set: refused at load unless a slot-1 push (SPEC-004 section 2.5), unchanged |
 
-It collides with neither spec: SPEC-017 stops at `0x82FF`, and `sfall-opcodes.tsv` stops at `0x8281`. The words dispatch on the low ten bits, as SPEC-004 section 3.8 requires, as indices 768 to 779 and 800 to 802.
+It collides with neither spec: SPEC-017 stops at `0x82FF`, and `sfall-opcodes.tsv` stops at `0x8281`. The words dispatch on the low ten bits, as SPEC-004 section 3.8 requires, as indices 768 to 782 and 800 to 802.
 
-- `0x8300..=0x830A`, (Revision 9) `0x830B` and (Revision 7) `0x8320..=0x8322` are in the set only with manifest scripting on, under either profile and with sfall mode on or off. Otherwise a program containing one is refused at load, as today. A layer with only section 2.4's rows is not scripted, so these words are not in its set. `[Must-match]`
-- `0x830C..=0x831F` and `0x8323..=0x83FF` are refused at load in every session (`0x830B..=0x831F` before Revision 9). A script using a word this engine does not have takes the mod-script check's refused path, rather than failing partway through. `[Safe rule]`
+- `0x8300..=0x830A`, (Revision 9) `0x830B`, (Revision 10) `0x830C..=0x830E` and (Revision 7) `0x8320..=0x8322` are in the set only with manifest scripting on, under either profile and with sfall mode on or off. Otherwise a program containing one is refused at load, as today. A layer with only section 2.4's rows is not scripted, so these words are not in its set. `[Must-match]`
+- `0x830F..=0x831F` and `0x8323..=0x83FF` are refused at load in every session (`0x830B..=0x831F` before Revision 9, `0x830C..=0x831F` before Revision 10). A script using a word this engine does not have takes the mod-script check's refused path, rather than failing partway through. `[Safe rule]`
 - `opcode_exists` gives 0 for these words, because it reports P1 rows of SPEC-024b only. `[Safe rule]`
 - `engine_api_version` (`0x8200`) stays as it is. This range has its own version. `[Safe rule]`
 
@@ -661,6 +668,9 @@ Numbers, pop order, and pushes are `[Must-match]`. Pop order is first popped to 
 | `0x8309` | `mod_game_mode` | none | I | The bit set of SPEC-024b section 4.4 |
 | `0x830A` | `mod_art_fid` | row I, category I | I | Revision 5. The canonical art identifier (SPEC-007 section 2.1.1 item 5) of row `row` of art category `category`'s resolved list: the plain identifier below 4096, the extended one above. -1 when no identifier addresses the row: a category outside 0 to 10, a negative row, a `critters` or `heads` row above 4095, or a row at or past the resolved list's end |
 | `0x830B` | `mod_character_editor` | mode I | I | Revision 9. Opens the character editor over the world as a modal screen, on the player's sheet (mode 0) or on a blank sheet (mode 1); the program waits at the next instruction and gets 1 when the player leaves with Done and 0 with Cancel (section 7.6). -1 at once, with one diagnostic, when it cannot open, and for a failed operand |
+| `0x830C` | `mod_speak` | sound S, object O | I | Revision 10. Plays a voiced bark, `sound/speech/<sound>` from the mod layers only, on the effect channel at object O's effect volume (section 7.7). 1 when the request is issued; 0 with one diagnostic when refused, and for a failed operand |
+| `0x830D` | `mod_play_sfx_at` | name S, object O | I | Revision 10. Plays the sound effect `name`, read as `play_sfx` (`0x80A3`) reads its name, on the effect channel at object O's effect volume (section 7.7). 1 when issued; 0 with one diagnostic when refused, and for a failed operand |
+| `0x830E` | `mod_add_karma` | amount I | I | Revision 10. Adds `amount` to the karma the character screen shows, saturating within the int range with no floor, and pushes the new value; 0 with one diagnostic when there is nowhere to add it, and for a failed operand (section 7.7) |
 | `0x8320` | `mod_reader_open` | object O, id S | I | Revision 7. Opens reader `id` (section 2.6) as a modal screen on object O (null allowed); the program waits at the next instruction and gets the reader's result when it closes (section 2.6.5). -1 at once, with one diagnostic, when it cannot open, and for a failed operand |
 | `0x8321` | `mod_reader_last` | none | S | Revision 7. The id of the last entry acted on in the most recent reader to close, or `""` |
 | `0x8322` | `mod_reader_exists` | id S | I | Revision 7. 1 when an enabled layer registers reader `id` (exact bytes), else 0 |
@@ -707,6 +717,19 @@ All of this section is `[Safe rule]`.
 6. **What it never does.** The options dialog's SAVE, LOAD and PRINT TO FILE do nothing, and the quit confirmation is not offered, so a script's editor writes no file and cannot leave the game. `[Safe rule]` (Decision D-78.)
 7. **Teardown.** A map teardown, a load and a new game drop an open editor with no result, as they drop a reader (Decision D-68); the shell closes its screen on the next frame. `[Safe rule]`
 8. **Determinism.** The open editor is UI state: never saved, outside `state_hash`, `combat_hash` and the checkpoint stream, and it draws nothing from any generator. Its input comes from the logged key and pointer records, so a replay gives the same screens and the same sheet with no new record kind. The sheet written on Done is the player's ordinary sheet, saved and hashed as any change to it is. A session that never calls the word is unchanged (Decision D-79).
+
+### 7.7 Voiced barks, positioned sounds and karma (Revision 10)
+
+The converter turns a source game's spoken barks, its `PlaySound3D` and its karma rewards into these words; it pairs `mod_speak` with `float_msg` and `mod_add_karma` with `display_msg` for the text, since neither word prints anything. `[Must-match]` unless tagged otherwise.
+
+1. **Operands.** In script order the sound words are `mod_speak(object, sound)` and `mod_play_sfx_at(object, name)`; `mod_add_karma(amount)` takes one int. A failed operand (a text where the object goes, a non-text name, a non-int amount) follows section 7.2: every operand is popped, one diagnostic, and int 0 is pushed. An object operand naming no live object is read as null with SPEC-024b section 4.1's diagnostic, and the word then refuses it (Decision D-80).
+2. **`mod_speak`.** The name is checked and resolved by SPEC-010 Revision 3 section 7.2: `sound/speech/<sound>`, with `.acm` appended unless the name ends `.acm` or `.ogg`, served by a mod layer only. It pushes 1 and issues the sound when O is a live object and a layer serves the file. It pushes 0 with one diagnostic beginning `mod_speak:` for a null or dead object, a refused name, or no layer holding the file. The sound plays as SPEC-010 Revision 3 section 7.4 says: on the effect channel, at O's section 3.11 effect volume, under the four-effect limit, never interrupting dialogue speech (Decision D-81).
+3. **`mod_play_sfx_at`.** The name is checked by the same name rule, then read as `play_sfx` (`0x80A3`) reads its name: SPEC-010 section 3.9's lookup with no owning object, each stem found in the data or as a layer's same-stem `.ogg` (SPEC-010 section 6.13 rules 1 and 2); a name ending `.ogg` is read as named from the layers only (rule 3). It pushes 1 and issues the sound when O is live and a file is found; 0 with one diagnostic beginning `mod_play_sfx_at:` otherwise. The sound plays as SPEC-010 Revision 3 section 7.5 says (Decision D-82).
+4. **Sound words' determinism.** The two sound words are presentation only: they add nothing to world state, are never saved, are outside `state_hash`, `combat_hash` and the checkpoint stream, and draw no random number. 1 means the request was issued; the mixer may still drop it (a fifth effect, a silent output) without telling the program. `[Must-match]`
+5. **`mod_add_karma`, Fallout 2.** Under the `fallout2` profile, `amount` is added to the player sheet's karma (player statistic 4, which SPEC-019 section 3.9's Karma folder shows), saturating within the int range, with no floor at 0 and no ceiling but the int range; the word pushes the new karma (Decision D-83).
+6. **`mod_add_karma`, Fallout 1.** Under the `fallout1` profile, `amount` is added to campaign variable 155, the general reputation that profile's Karma folder reads (SPEC-014), saturating within the int range with no clamp; the word pushes the new value (Decision D-84).
+7. **Refusal.** With no player sheet (`fallout2`), or no campaign variables or fewer than 156 (`fallout1`), the word changes nothing, pushes 0 and writes one diagnostic beginning `mod_add_karma:`. `[Safe rule]`
+8. **What `mod_add_karma` is not.** It does not go through the player-statistic setter's lower bound of 0 (SPEC-005 `set_pc_stat`), which keeps its own bounds unchanged, and it prints nothing. Its write is ordinary saved state, as any write to the sheet or a campaign variable is; it is part of every hash that covers those values. `[Must-match]` (Decision D-85.)
 
 ## 8. Out of Scope in Revision 1
 
@@ -861,6 +884,19 @@ Run each with N1's mod loaded and `ap_cost` at 1, unless a row says otherwise. S
 | W25 | `I:0, I:4101`, over vector C | `0x830A` | `I:-1` | Past the resolved list |
 | W26 | `I:1, I:4096`, over vector C | `0x830A` | `I:-1` | Critters stay capped |
 | W27 | `I:11, I:0` | `0x830A` | `I:-1` | No such category |
+| W28 | `O:abel, "bark"`, a layer holding `sound/speech/bark.acm` | `0x830C` | `I:1` | An object sound `sound/speech/bark.acm` at `abel` |
+| W29 | `O:abel, "fnv/goodsprings/0012ab_1"`, a layer holding its `.ogg` | `0x830C` | `I:1` | Subfolders, and a layer's same-stem Ogg |
+| W30 | `I:0, "bark"` | `0x830C` | `I:0` | Null object, with a diagnostic |
+| W31 | `O:abel, "../bark"`, `"a\bark"`, `"/bark"`, `""` | `0x830C` | `I:0` | Each name refused, with one diagnostic |
+| W32 | `O:abel, "basegame"`, only the base data holding it | `0x830C` | `I:0` | No layer holds the file |
+| W33 | `"abel", "bark"` | `0x830C` | `I:0` | A text for the object: a failed operand |
+| W34 | `O:abel, "WAE1XXX1"`, the data holding `sound/sfx/WAE1XXX1.ACM` | `0x830D` | `I:1` | An object sound at that path |
+| W35 | `O:abel, "fnv/door.ogg"`, a layer holding it | `0x830D` | `I:1` | Read as named |
+| W36 | `O:abel, "MISSING"` or `"gone.ogg"`; `I:0, "WAE1XXX1"` | `0x830D` | `I:0` | No file; null object |
+| W37 | `I:20`, `fallout2`, karma 5 | `0x830E` | `I:25` | The sheet's karma is 25 |
+| W38 | `I:-40`, after W37 | `0x830E` | `I:-15` | No floor |
+| W39 | `I:-10`, `fallout1`, variable 155 at 3 | `0x830E` | `I:-7` | Variable 155 is -7; the sheet is unchanged |
+| W40 | `I:10`, `fallout1` with no campaign variables | `0x830E` | `I:0` | Nothing changes, one diagnostic |
 
 **Load-time vectors.** Build minimal programs as SPEC-017 section 7.1 does.
 
@@ -869,7 +905,9 @@ Run each with N1's mod loaded and `ap_cost` at 1, unless a row says otherwise. S
 | `0x8300` | Refused at load | Loads | Loads |
 | `0x8309` | Refused at load | Loads | Loads |
 | `0x830A` | Refused at load | Loads | Loads |
-| `0x830B` | Refused at load | Refused at load | Refused at load |
+| `0x830B` | Refused at load | Loads | Loads |
+| `0x830C`, `0x830D`, `0x830E` | Refused at load | Loads | Loads |
+| `0x830F` | Refused at load | Refused at load | Refused at load |
 | `0x831F` | Refused at load | Refused at load | Refused at load |
 | `0x8320`, `0x8321`, `0x8322` | Refused at load | Loads | Loads |
 | `0x8323` | Refused at load | Refused at load | Refused at load |
@@ -979,6 +1017,7 @@ All synthetic. Each manifest is `name = "a"` followed by one `[[art]]` row; the 
 16. Revision 5: vectors W23 to W27; every refusal of section 2.4; a registered art row and prototype resolving from the layer, through a map, a slot save and a load of a load with the identifier kept bit for bit; the same save in a session without the layer; and a session with none of section 2.4's rows unchanged.
 17. Revision 7: vectors R1 to R14; the three words through synthetic programs, including -1 from session setup, from a hook member, with another modal open and for a failed operand, and `mod_reader_exists` 1 and 0; the load-time vectors of both refused runs; every refusal of section 2.6.3; a slot image that is the same after using a reader and differs only through the named global after a `set_gvar`; and a session without readers that hashes as before.
 19. Revision 9: `mod_character_editor` through synthetic programs: the wait and the result 1 after Done with the sheet written back, and 0 after Cancel with the sheet and the state hash unchanged; each mode's starting sheet, points and picks; -1 with one diagnostic for a bad mode, a failed operand, an open dialogue, running combat, an editor already open, session setup and a hook member; a reader refused while an editor is open; the word refused at load without manifest scripting. On the shell: the editor opening on the next frame, the world holding while it is open, keys, presses and releases reaching it, Done and Esc, the autoplay agent's Esc cancelling it, and the screen closing when its request goes.
+20. Revision 10: vectors W28 to W40; the three words refused at load without manifest scripting and `0x830F` refused with it; a headless dialogue reply voiced from a layer, a name only the base data holds playing nothing, a session with no layer emitting nothing, a talking head keeping its own path, and refused names (SPEC-010 Revision 3 section 7.7); on the shell, an object sound at the level an effect owned by the same object gets, near and far, and the four-effect limit.
 18. Revision 8: vectors F1 to F12; a manifest of section 2.4's rows without the keys written back with unchanged bytes; counts reaching the head for folder and in-memory layers in either layer order; the export carrying non-zero counts and leaving out zero ones; and F11's single diagnostic unchanged.
 
 ## 11. Decisions
@@ -1065,6 +1104,12 @@ Each decision is marked as an owner instruction or a Team A default.
 | D-77 | Done writes the sheet as the editor's exit commit leaves it, heals to the maximum, and applies the start model on a sex change | Implementing-side default | The new game's hand-off does the same with the same sheet |
 | D-78 | No sheet files and no quit confirmation in a script's editor | Implementing-side default | A script's screen should not write files into the player's folder or end the session |
 | D-79 | The open editor is UI state, held in the host as the open reader is; the shell runs SPEC-014's editor screen over it | Implementing-side default | The same authority split as SPEC-020 section 2.10, and the same editor screen the new game uses |
+| D-80 | Word numbers `0x830C` to `0x830E`, the next free in the run Revision 7 left, with names `mod_speak`, `mod_play_sfx_at` and `mod_add_karma`; the sound words take the object first in script order, as `mod_reader_open` does, so their text pops first | Owner instruction (2026-12-20) for the words, numbers and pop orders; the names of the diagnostics are implementing-side defaults | The converter emits the three as it emits the reader word |
+| D-81 | `mod_speak` searches the mod layers only, plays on the effect channel under the four-effect limit and never on the speech channel | Owner instruction (2026-12-20) | A bark must not cut dialogue speech, and the base games have no such files |
+| D-82 | `mod_play_sfx_at` reads its name as `play_sfx` does (no owner, so no gender alias) and positions only the volume | Owner instruction (2026-12-20) for reading it as the library's effect word reads its name; implementing-side default that this is `play_sfx` (`0x80A3`), the effect word SPEC-010 names, rather than the library's `soundplay` (`0x8098`), whose names are whole paths | The converter hands it the names it hands `play_sfx`. SPEC-010 section 3.13 gives a positioned effect its volume and nothing else, and the mixer is mono |
+| D-83 | Under `fallout2` the karma has no floor at 0 | Owner instruction (2026-12-20) | `genrep.txt` titles have negative ranges and the source games' karma goes negative; the player-statistic setter's floor would make every negative title unreachable |
+| D-84 | Under `fallout1` the word adds to campaign variable 155 with no clamp to -100..100 | Owner instruction (2026-12-20) for variable 155 and saturation within the int range; implementing-side reading that no other clamp applies | It is what that profile's Karma folder reads. The engine's own end-of-game reputation change keeps its own clamp, which this word does not use |
+| D-85 | The word bypasses `set_pc_stat` and leaves its bounds as they are | Owner instruction (2026-12-20) | Those bounds are `[Must-match]` for the script word that uses them |
 | D-73 | A fidget key is refused on another category whatever its value, at the line of the row's first fidget key; the writer writes a key only for a count above 0 | Implementing-side default | The brief allows the keys only on heads. 0 is the default, so leaving it out reads back to the same row and keeps every manifest without the keys byte-identical |
 
 ## 12. Clean-Room Verification Checklist
@@ -1086,4 +1131,5 @@ Each decision is marked as an owner instruction or a Team A default.
 - [x] Revision 7: written by the implementing side from the owner's brief `docs/terminal-and-note-modal.md` and the engine it builds. Vectors R1 to R14 are the engine's tests, on synthetic data. No source path and no 40-character hexadecimal string
 - [x] Revision 8: written by the implementing side from the owner's brief of 2026-12-03 and the engine it builds; the bound and file naming come from SPEC-006 section 3.11. Vectors F1 to F12 are the engine's tests, on synthetic data: F1 to F9 in `vault-formats`, F10 and F11 in `vault-platform`, F12 in `vault-core`. No source path and no 40-character hexadecimal string
 - [x] Revision 9: written by the implementing side from the owner's instruction of 2026-12-15 and the engine it builds. Its tests use synthetic sheets, programs and maps only. No source path and no 40-character hexadecimal string
+- [x] Revision 10: written by the implementing side from the owner's instruction of 2026-12-20 and the engine it builds. Vectors W28 to W40 are the engine's tests on synthetic programs, messages and layers. No source path and no 40-character hexadecimal string
 - [ ] The research linter was not run: Team A has no access to it

@@ -335,6 +335,9 @@ impl<T: WorldAssets + ?Sized> WorldAssets for Box<T> {
     fn mod_layers(&self) -> usize {
         (**self).mod_layers()
     }
+    fn layer_audio(&self, path: &str) -> bool {
+        (**self).layer_audio(path)
+    }
     fn table_patches(&self) -> Vec<(String, String)> {
         (**self).table_patches()
     }

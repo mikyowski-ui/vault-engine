@@ -86,6 +86,8 @@ impl MapPreview {
                     self.speaking = false;
                 }
                 WorldEffect::SoundEffect { name, owner } => self.play_effect(&name, owner),
+                WorldEffect::HeadlessSpeech(path) => self.play_headless_speech(&path),
+                WorldEffect::ObjectSound { path, object } => self.play_object_sound(&path, object),
                 WorldEffect::WeaponSound { object, name, .. } => {
                     self.play_effect(&name, Some(object))
                 }

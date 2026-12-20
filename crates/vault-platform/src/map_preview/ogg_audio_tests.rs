@@ -688,3 +688,129 @@ fn the_base_games_talking_head_is_untouched() {
         "sound/speech/synth/hello.acm"
     ));
 }
+
+/// SPEC-010 Revision 3 §7.3: a headless reply's speech, found by the world
+/// in a layer, plays on the speech channel at the speech level with no
+/// lip-sync; the next speech replaces it and a stop silences it.
+#[test]
+fn headless_speech_plays_a_layer_file_on_the_speech_channel() {
+    let corpus = synthetic_corpus();
+    for memory in [false, true] {
+        let layer = tempfile::tempdir().unwrap();
+        write(
+            layer.path(),
+            &[("sound/speech/fnv/gs/0012ab_1.ogg", ogg::tone_mono_44100())],
+        );
+        let (mut preview, mixer) = session(mount(corpus.path(), layer.path(), memory));
+        let hash = preview.host.world.state_hash();
+        let path = "sound/speech/fnv/gs/0012ab_1.acm".to_owned();
+        preview
+            .host
+            .world
+            .effects
+            .push_back(WorldEffect::HeadlessSpeech(path.clone()));
+        preview.image().unwrap();
+        let level = vault_formats::lip::speech_volume(preview.volumes.speech);
+        assert_eq!(mixer.lock().unwrap().level(Channel::Speech), Some(level));
+        assert!(preview.host.world.dialogue.lip_sync.is_none());
+        let samples = vorbis::decode_to_mixer(&ogg::tone_mono_44100(), 1).unwrap();
+        assert_eq!(
+            heard(&mixer, 2300),
+            reference(&preview, samples, level, Channel::Speech, 2300),
+            "memory {memory}"
+        );
+        // Again, then stopped as a choice or the dialogue's end stops it.
+        preview
+            .host
+            .world
+            .effects
+            .push_back(WorldEffect::HeadlessSpeech(path));
+        preview.image().unwrap();
+        assert!(mixer.lock().unwrap().playing(Channel::Speech));
+        preview
+            .host
+            .world
+            .effects
+            .push_back(WorldEffect::StopSpeech);
+        preview.image().unwrap();
+        assert!(!mixer.lock().unwrap().playing(Channel::Speech));
+        assert_eq!(preview.host.world.state_hash(), hash);
+    }
+}
+
+/// SPEC-010 Revision 3 §7.4-7.5: `mod_speak` and `mod_play_sfx_at` sounds
+/// play on the effect channel at the level an effect owned by the same
+/// object gets (§3.11 with its on-screen test), near and far, and count
+/// toward the four-effect limit without touching speech.
+#[test]
+fn object_sounds_play_at_the_objects_effect_volume() {
+    let corpus = synthetic_corpus();
+    write(
+        corpus.path(),
+        &[("sound/sfx/IB1P1XX1.ACM", sound_fixture::acm('A'))],
+    );
+    let layer = tempfile::tempdir().unwrap();
+    write(
+        layer.path(),
+        &[
+            ("sound/speech/bark.ogg", ogg::tone_mono_44100()),
+            ("sound/sfx/fnv/door.ogg", ogg::tone_stereo_left()),
+        ],
+    );
+    let (mut preview, mixer) = session(mount(corpus.path(), layer.path(), false));
+    let npc = super::test_support::npc(&preview);
+    let near = preview.host.world.get(npc).unwrap().raw.hex;
+    let mut levels = Vec::new();
+    for hex in [near, Some(0)] {
+        preview.host.world.get_mut(npc).unwrap().raw.hex = hex;
+        // The level of an ordinary effect the object owns.
+        preview
+            .host
+            .world
+            .effects
+            .push_back(WorldEffect::SoundEffect {
+                name: b"IB1P1XX1".to_vec(),
+                owner: Some(npc),
+            });
+        preview.image().unwrap();
+        let owned = mixer.lock().unwrap().level(Channel::Effect);
+        assert!(owned.is_some());
+        heard(&mixer, 4000);
+        for path in ["sound/speech/bark.acm", "sound/sfx/fnv/door.ogg"] {
+            preview
+                .host
+                .world
+                .effects
+                .push_back(WorldEffect::ObjectSound {
+                    path: path.into(),
+                    object: npc,
+                });
+            preview.image().unwrap();
+            assert_eq!(
+                mixer.lock().unwrap().level(Channel::Effect),
+                owned,
+                "{path}"
+            );
+            assert!(!mixer.lock().unwrap().playing(Channel::Speech));
+            heard(&mixer, 4000);
+        }
+        levels.push(owned.unwrap());
+    }
+    assert!(
+        levels[1] < levels[0],
+        "the far object is quieter: {levels:?}"
+    );
+    // A fifth sound fails quietly.
+    for _ in 0..5 {
+        preview
+            .host
+            .world
+            .effects
+            .push_back(WorldEffect::ObjectSound {
+                path: "sound/speech/bark.acm".into(),
+                object: npc,
+            });
+    }
+    preview.image().unwrap();
+    assert_eq!(mixer.lock().unwrap().voices(), crate::audio::EFFECT_VOICES);
+}

@@ -165,6 +165,12 @@ pub trait WorldAssets {
     fn mod_layers(&self) -> usize {
         0
     }
+    /// SPEC-010 Revision 3 §7.2: whether a mod layer serves the audio path
+    /// `path` (`.acm` then its same-stem `.ogg`, or an `.ogg` as named),
+    /// never counting the base data; `false` for plain game data.
+    fn layer_audio(&self, _path: &str) -> bool {
+        false
+    }
     /// The mod layers' registered campaign-table patches, lowest layer
     /// first, as (table name, VFS path); none for plain game data.
     fn table_patches(&self) -> Vec<(String, String)> {
@@ -1452,6 +1458,9 @@ impl WorldAssets for VfsWorldAssets {
     }
     fn mod_layers(&self) -> usize {
         self.vfs.mod_layers()
+    }
+    fn layer_audio(&self, path: &str) -> bool {
+        vault_formats::sfx::layers_hold_audio(&*self.vfs, path)
     }
     fn table_patches(&self) -> Vec<(String, String)> {
         self.registry

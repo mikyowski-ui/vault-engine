@@ -5,7 +5,7 @@
 //! talking-head speech and lip-sync with its head updater tick.
 use crate::{
     ObjectRef, WorldEffect, WorldError, WorldState, assets::WorldAssets, dialogue::LipSync,
-    host::WorldHost,
+    host::WorldHost, host_sfall::SfallValue,
 };
 use vault_formats::{
     Fid,
@@ -335,5 +335,101 @@ impl<A: WorldAssets> WorldHost<A> {
             self.world.diagnostic(message);
         }
         Ok(drawn)
+    }
+}
+
+/// SPEC-024a Revision 10: `mod_speak(object, sound)`.
+pub const MOD_SPEAK: u16 = 0x830c;
+/// SPEC-024a Revision 10: `mod_play_sfx_at(object, name)`.
+pub const MOD_PLAY_SFX_AT: u16 = 0x830d;
+
+impl<A: WorldAssets> WorldHost<A> {
+    /// SPEC-010 Revision 3 §7.3: a dialogue message's sound field while no
+    /// talking head is shown. Only with a mod layer mounted, a valid name
+    /// (one diagnostic otherwise) and a layer that serves
+    /// `sound/speech/<sound>` does it emit [`WorldEffect::HeadlessSpeech`];
+    /// the base data is never searched. Nothing in the world changes: no
+    /// speech or lip-sync state, no random draw, and the dialogue does not
+    /// wait for it.
+    pub(crate) fn request_headless_speech(&mut self, sound: &[u8]) {
+        if self.assets.mod_layers() == 0 {
+            return;
+        }
+        let path = match sfx::mod_speech_path(sound) {
+            Ok(path) => path,
+            Err(error) => {
+                self.world.diagnostic(format!(
+                    "headless speech {:?}: {error}",
+                    String::from_utf8_lossy(sound)
+                ));
+                return;
+            }
+        };
+        if self.assets.layer_audio(&path) {
+            self.world.emit(WorldEffect::HeadlessSpeech(path));
+        }
+    }
+    /// SPEC-024a Revision 10 §7.7: `mod_speak(object, sound)` and
+    /// `mod_play_sfx_at(object, name)`, operands already checked (`args[0]`
+    /// the object, `args[1]` the text). 1 when the request was issued, 0
+    /// with one diagnostic when refused.
+    pub(crate) fn mod_sound_word(&mut self, word: u16, args: &[SfallValue]) -> Option<SfallValue> {
+        let name = match args.get(1) {
+            Some(SfallValue::Text(name)) => name.clone(),
+            _ => Vec::new(),
+        };
+        let object = args.first().map_or(0, |value| value.int() as u32);
+        let label = if word == MOD_SPEAK {
+            "mod_speak"
+        } else {
+            "mod_play_sfx_at"
+        };
+        let found = if object == 0 || self.world.get(object).is_none() {
+            Err("null object".to_owned())
+        } else if word == MOD_SPEAK {
+            self.mod_speech_file(&name)
+        } else {
+            self.mod_effect_file(&name)
+        };
+        match found {
+            Ok(path) => {
+                self.world.emit(WorldEffect::ObjectSound { path, object });
+                Some(SfallValue::Int(1))
+            }
+            Err(why) => {
+                self.world.diagnostic(format!(
+                    "{label}: {:?}: {why}; 0",
+                    String::from_utf8_lossy(&name)
+                ));
+                Some(SfallValue::Int(0))
+            }
+        }
+    }
+    /// §7.4: the speech file a mod layer serves for `name`.
+    fn mod_speech_file(&self, name: &[u8]) -> Result<String, String> {
+        let path = sfx::mod_speech_path(name).map_err(|error| error.to_string())?;
+        if self.assets.layer_audio(&path) {
+            Ok(path)
+        } else {
+            Err("no mod layer holds the file".to_owned())
+        }
+    }
+    /// §7.5: the effect file for `name`, read as `play_sfx` reads its name:
+    /// the §3.9 chain with no owner, each stem present when the data holds
+    /// its `.ACM` or a layer its `.ogg`; a name ending `.ogg` is read as
+    /// named from the layers only.
+    fn mod_effect_file(&self, name: &[u8]) -> Result<String, String> {
+        sfx::check_mod_name(name).map_err(|error| error.to_string())?;
+        if let Some(path) = sfx::mod_ogg_effect_path(name) {
+            return if self.assets.layer_audio(&path) {
+                Ok(path)
+            } else {
+                Err("no mod layer holds the file".to_owned())
+            };
+        }
+        self.effect_file_with(name, None, |path| {
+            self.assets.available(path.as_bytes()) || self.assets.layer_audio(path)
+        })
+        .ok_or_else(|| "no effect file".to_owned())
     }
 }
