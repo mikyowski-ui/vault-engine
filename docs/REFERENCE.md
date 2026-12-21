@@ -1232,6 +1232,35 @@ file = "data/readers/cell_console.toml" # kind = "document" or "terminal"
 - **Export.** `--export-mod` carries reader rows, their definition files and
   the message files they name.
 
+**Quest logs.** `[[quest_log]]` rows add log lines to quests in the Pip-Boy
+(SPEC-018 section 5.10). They need no scripting:
+
+```toml
+[[quest_log]]
+quest = 12          # the quests.txt row
+global = 431        # shown while this campaign variable...
+min = 2             # ...is at least this
+msg = "mymod_quests.msg"
+line = 100
+```
+
+- **Display.** On a location's page, a quest that has a shown row can be
+  clicked; it opens a log page with the quest line, then each shown row in
+  order. Other quest lines do nothing, and a page with no shown row is exactly
+  as before. Text wraps and pages as holodisks do; BACK and DONE return to the
+  location's page.
+- **Order.** Rows from several mods show lowest layer first, then in table
+  order. A missing message line is skipped with a warning.
+- **Fallout 1.** Its quest list has no `quests.txt` rows, so the rows never
+  show there; the manifest still loads.
+
+**Objective markers.** `mod_marker_set` and `mod_marker_clear` place up to 32
+markers. One shows as a yellow diamond on the automap of its map and
+elevation, and on the world map at the town or city holding its map (a map in
+no area shows on no world map). A map the player has not seen shows its marker
+on the world map only. Markers are saved in `VAULTENG.TOML`
+(`[objective_markers]`); a game without markers saves as before.
+
 **Mod-script verification.** Every `.INT` a mod layer serves is checked
 before it enters the VM. That covers a registered script and an override of
 a retail script path. The check runs the SPEC-017 §8 stack model
@@ -3712,9 +3741,15 @@ The replay's JSON report then holds one row per `fight`, for example
 written.
 
 The bot attacks only critters hostile to the player: those fighting the player or
-the player's team, and their teammates. A neutral in combat, such as a hostage, is
-left alone, and once no hostile is left the bot asks to end combat. A neutral that
-turns on the player is fought from then on.
+the player's team, and the teammates of one fighting the player. A neutral in
+combat, such as a hostage, is left alone, and once no hostile is left the bot asks
+to end combat. A neutral that turns on the player is fought from then on; one that
+an ally's stray shot turns on that ally is fought, but its team is not.
+
+While the command runs, attacks and walks play instantly, so a fight of a hundred
+critters ends in a few hundred ticks; the session's playback comes back after it.
+`won` needs every foe dead, counting all members of a team that went for the player,
+even ones that never joined the combat; otherwise the result is `ended`.
 
 A log can also save and load (SPEC-021 section 3.14), so a long played run can be
 cut at a branch point and later runs can start there:
@@ -4260,8 +4295,8 @@ Setup runs after a new game or a load, before the first Simulation phase: sfall'
 `hs_` scripts and `gl*` scripts, then for each scripted layer, lowest first, its rows
 attach, its global scripts load, and its other scripts load. Registration is not saved.
 
-**Words.** `0x8300..=0x83FF` is reserved. These twenty are in the set only with manifest
-scripting on. `0x8311..=0x831F` and `0x8323..=0x83FF` are refused at load, so a script needing a word this
+**Words.** `0x8300..=0x83FF` is reserved. These twenty-four are in the set only with manifest
+scripting on. `0x8315..=0x831F` and `0x8323..=0x83FF` are refused at load, so a script needing a word this
 engine lacks takes the refused path rather than failing partway. Operands follow
 sfall's value model, with sfall mode on or off: a failed operand pops them all, has no
 effect, writes a diagnostic, and the word pushes its default. The F9 trace shows these
@@ -4286,6 +4321,10 @@ words by mnemonic in a program with manifest scripting on.
 | `0x830E` | `mod_add_karma` | amount | I | Adds to the karma the character screen shows, and pushes the new value: under `fallout2` the player sheet's karma, under `fallout1` campaign variable 155. No floor at 0, so it can go negative. 0 with a diagnostic when there is nowhere to add |
 | `0x830F` | `mod_set_sleeping` | on, critter | I | Puts the critter to sleep (on nonzero) or wakes it. 1 when the state changed, 0 when it was already so; 0 with a diagnostic for a null or gone object, a non-critter, the player, a dead critter, or putting to sleep a critter in combat |
 | `0x8310` | `mod_is_sleeping` | critter | I | 1 when the critter sleeps, else 0 |
+| `0x8311` | `mod_request_map_update` | (none) | I | Asks for one extra `map_update_p_proc` broadcast (map script first), run at the start of the next frame; any number of requests in a frame give one, a request made during the broadcast waits for the next frame, and the scheduled update is not moved. 1, or 0 with no map loaded |
+| `0x8312` | `mod_critter_heal_injury` | mask, critter | I | Clears the injury bits `mask & 0x7C` (crippled limbs, blinded) from the critter's combat flags; the interface reads them live. The bits it cleared; 0 with a diagnostic for a null or gone object, a non-critter or a dead critter |
+| `0x8313` | `mod_marker_set` | hex, elevation, map, id | I | Sets objective marker `id` (any integer) at a hex of a map, or moves it; at most 32. Saved with the game. 1, or 0 with a diagnostic for an unknown map, a hex outside 0-39999, an elevation outside 0-2, or a 33rd marker |
+| `0x8314` | `mod_marker_clear` | id | I | Removes marker `id`. 1 when one was removed, else 0 |
 | `0x8320` | `mod_reader_open` | object, id | I | Opens the reader `id` (a `[[readers]]` row); the program waits, and the reader's result is pushed when it closes. -1 at once when the id is not registered, in a hook member or setup, or with another modal screen open |
 | `0x8321` | `mod_reader_last` | none | S | The id of the last entry acted on in the most recent reader, or `""` |
 | `0x8322` | `mod_reader_exists` | id | I | 1 when an enabled layer registers `id`, else 0 |

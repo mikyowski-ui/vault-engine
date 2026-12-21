@@ -24,8 +24,9 @@ use crate::AppResult;
 use serde::Serialize;
 use std::collections::BTreeSet;
 use vault_core::{
-    CommandId,
+    CommandId, ObjectRef,
     autoplay::{AutoplayAgent, BotOutcome, BotScreen, hostile_to_player},
+    host_choreography::Playback,
     world::WorldState,
 };
 
@@ -73,6 +74,9 @@ struct Tally {
     /// Every active combatant seen hostile to the player while it ran
     /// (addendum 1: a neutral in the combat list is not one).
     hostiles: BTreeSet<u32>,
+    /// The teams of combatants seen going for the player in person: every
+    /// living member of one on the map is a foe for `won`, joined or not.
+    hostile_teams: BTreeSet<i32>,
 }
 
 impl Tally {
@@ -83,25 +87,42 @@ impl Tally {
             self.round = Some(combat.round);
             self.rounds += 1;
         }
+        let player = world.player;
         for critter in combat.list.iter().take(combat.active).copied() {
-            if hostile_to_player(world, critter)
-                && let Some(object) = world.get(critter)
-            {
+            let Some(object) = world.get(critter) else {
+                continue;
+            };
+            if hostile_to_player(world, critter) {
                 self.hostiles.insert(object.raw.id);
+                if object.opponent == player
+                    && let Some(state) = world.critter_state(critter)
+                {
+                    self.hostile_teams.insert(state.team);
+                }
             }
         }
     }
 
-    /// One of the fight's hostiles still stands on the map.
+    /// One of the fight's foes still stands on the map: a critter seen
+    /// hostile, or any living member of a team seen going for the player,
+    /// in the combat or not (SPEC-021 §3.13, Revision 10).
     fn hostile_left(&self, world: &WorldState) -> bool {
-        self.hostiles.iter().any(|id| {
-            world.reference_for_id(*id).is_some_and(|critter| {
-                !world.is_dead(critter)
-                    && world
-                        .get(critter)
-                        .is_some_and(|object| object.raw.hex.is_some())
+        let standing = |critter: ObjectRef| {
+            critter != world.player
+                && !world.is_dead(critter)
+                && world
+                    .get(critter)
+                    .is_some_and(|object| object.raw.hex.is_some())
+        };
+        self.hostiles
+            .iter()
+            .any(|id| world.reference_for_id(*id).is_some_and(standing))
+            || world.iter().any(|(critter, _)| {
+                world
+                    .critter_state(critter)
+                    .is_some_and(|state| self.hostile_teams.contains(&state.team))
+                    && standing(critter)
             })
-        })
     }
 }
 
@@ -120,6 +141,15 @@ fn living(world: &WorldState) -> BTreeSet<u32> {
 }
 
 impl Replay {
+    /// Put back the playback mode a fight replaced.
+    fn restore_playback(&mut self, playback: Option<Playback>) {
+        if let Some(playback) = playback
+            && let Some(world) = interactive_world(&mut self.session)
+        {
+            world.host.playback = playback;
+        }
+    }
+
     /// Carry out a `fight` command, and add its row to the report.
     pub(super) fn fight(&mut self, max_ticks: u64, wait_for_combat: u64) -> AppResult<()> {
         let command_id = self.last.map_or(0, CommandId::get);
@@ -128,6 +158,11 @@ impl Replay {
         let alive = interactive_world(&mut self.session)
             .map(|world| living(&world.host.world))
             .unwrap_or_default();
+        // SPEC-021 §3.13, Revision 10: shows and sequences play to their end
+        // as they are registered while the command runs, so a large battle's
+        // rounds are not spent waiting for animations.
+        let playback = interactive_world(&mut self.session)
+            .map(|world| std::mem::replace(&mut world.host.playback, Playback::Instant));
         let mut tally = Tally::default();
         let mut ticks = 0;
         let result = loop {
@@ -181,7 +216,10 @@ impl Replay {
             self.in_fight = true;
             let stepped = self.frame(self.now + FRAME_MS, timed);
             self.in_fight = false;
-            stepped?;
+            if let Err(error) = stepped {
+                self.restore_playback(playback);
+                return Err(error);
+            }
             #[cfg(test)]
             if let Some(hook) = self.fight_hook
                 && let Some(world) = interactive_world(&mut self.session)
@@ -189,6 +227,7 @@ impl Replay {
                 hook(world, ticks);
             }
         };
+        self.restore_playback(playback);
         if timed {
             self.shift += ticks * FRAME_MS;
         }

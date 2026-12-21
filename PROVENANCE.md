@@ -310,6 +310,22 @@ recorded as decisions. Its tests use synthetic fixtures only.
 | SPEC-013 | R1-rev11 | Section 3.26: steal and clicks on a sleeper | D-14 to D-17 |
 | SPEC-021 | 8 | Section 2.9: the sleepers part of the state hash; section 3.15: the replay's `check` record | D-67 to D-70 |
 
+Engine Wave 2B-7b, of 2026-12-20, was built from the owner's brief "five
+mod-scripting gaps (after Engine Wave 2B-6)", items 1 to 5. The brief was checked
+before use: it holds no source path, no 40-character hash and no code listing. The
+engine chat chose the word numbers and the details the brief left open, recorded as
+implementing-side decisions; the three `fight` changes of item 5 were decided by the
+owner on 2026-12-20 after the measurements. Its tests use synthetic fixtures only.
+
+| Spec | Revision | What it records | Decisions |
+| --- | --- | --- | --- |
+| SPEC-024a | 12 | Section 7.9: words `0x8311` `mod_request_map_update`, `0x8312` `mod_critter_heal_injury`, `0x8313` `mod_marker_set` and `0x8314` `mod_marker_clear`, and objective markers | D-102 to D-114 |
+| SPEC-006 | R1-rev1 | Section 3.7: the requested map update | D-1 and D-2 |
+| SPEC-014 | R1-rev15 | Section 3.47: objective markers on the automap and the world map | D-6 to D-8 |
+| SPEC-018 | 7 | Section 5.10: `[[quest_log]]` rows and the Pip-Boy quest log | R20 to R28 |
+| SPEC-021 | 9 | Section 2.10: the markers part of the state hash | D-71 to D-73 |
+| SPEC-021 | 10 | Section 3.13: instant playback during `fight`, a stricter `won`, the team clause reading the player only | D-74 to D-76 |
+
 **Which text is canonical (owner instruction, 2026-12-01).** Since the Team A/B split
 ended on 2026-11-01, the specs in `specs/approved/` of this repository are the canonical
 ones. A research-vault revision no longer supersedes them by arriving: it replaces a

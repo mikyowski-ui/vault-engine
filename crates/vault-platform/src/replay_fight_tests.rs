@@ -374,5 +374,73 @@ fn a_log_without_a_fight_prints_no_fights() {
     assert!(!json.contains("fights"), "{json}");
 }
 
+/// A copy of the foe placed at `hex` on `team`, alive with `hp`.
+fn spawn_foe_copy(world: &mut WorldState, hex: i32, team: i32, hp: i32) -> ObjectRef {
+    let foe = world.reference_for_id(campaign::FOE).unwrap();
+    let prototype = world.get(foe).unwrap().prototype.clone().unwrap();
+    let critter = world.spawn(prototype, hex, 0).unwrap();
+    let state = world.critter_state_mut(critter).unwrap();
+    state.team = team;
+    state.hp = hp;
+    critter
+}
+
+/// Revision 10: the team clause reads the player only. A neutral that goes
+/// for one of the player's allies is hostile itself, but its teammates are
+/// not until one of them goes for the player.
+#[test]
+fn an_allys_quarrel_makes_one_neutral_hostile_not_its_team() {
+    let fixture = Fixture::new();
+    let mut replay = fixture.replay(30);
+    let world = &mut replay.world().unwrap().host.world;
+    let ally = spawn_foe_copy(world, 20300, 0, 30);
+    let first = spawn_foe_copy(world, 20500, NEUTRAL_TEAM, 30);
+    let second = spawn_foe_copy(world, 20504, NEUTRAL_TEAM, 30);
+    let combat = &mut world.combat_state;
+    combat.list = vec![world.player, ally, first, second];
+    combat.active = 4;
+    world.get_mut(first).unwrap().opponent = ally;
+    assert!(
+        hostile_to_player(world, first),
+        "it fights the player's side"
+    );
+    assert!(
+        !hostile_to_player(world, second),
+        "its teammate fights only an ally"
+    );
+    let player = world.player;
+    world.get_mut(first).unwrap().opponent = player;
+    assert!(
+        hostile_to_player(world, second),
+        "a teammate goes for the player"
+    );
+}
+
+/// Revision 10: `won` needs every member of a team that went for the player
+/// dead, joined or not; one left standing outside the combat gives `ended`.
+#[test]
+fn a_foe_that_never_joined_leaves_the_fight_ended() {
+    let fixture = Fixture::new();
+    let mut replay = fixture.replay(2);
+    let world = &mut replay.world().unwrap().host.world;
+    // On the foe's team, far off and facing away: it never notices.
+    let far = spawn_foe_copy(world, 100, 1, 30);
+    let far_id = world.get(far).unwrap().raw.id;
+    let (report, standing) = ran(replay, &[punch(), fight("")], |world| {
+        !world.is_dead(far)
+            && !world
+                .combat_state
+                .list
+                .iter()
+                .take(world.combat_state.active)
+                .any(|c| *c == far)
+    });
+    let row = &report.fights[0];
+    assert!(standing, "the far foe stayed out of it");
+    assert_eq!(row.result, FightResult::Ended, "{row:?}");
+    assert_eq!(row.killed, [campaign::FOE]);
+    assert_ne!(far_id, campaign::FOE);
+}
+
 #[path = "replay_fight_scale_tests.rs"]
 mod scale;

@@ -121,11 +121,13 @@ pub fn opcode_in(words: &crate::WordSet, word: u16) -> Option<&'static OpcodeSpe
     opcode(word)
 }
 /// SPEC-024a §7.1: the defined words of the reserved `0x8300..=0x83FF`:
-/// `0x8300..=0x8310` (Revision 5 adds `0x830A`, `mod_art_fid`; Revision 9
+/// `0x8300..=0x8314` (Revision 5 adds `0x830A`, `mod_art_fid`; Revision 9
 /// adds `0x830B`, `mod_character_editor`; Revision 10 adds `0x830C`
 /// `mod_speak`, `0x830D` `mod_play_sfx_at` and `0x830E` `mod_add_karma`;
 /// Revision 11 adds `0x830F` `mod_set_sleeping` and `0x8310`
-/// `mod_is_sleeping`)
+/// `mod_is_sleeping`; Revision 12 adds `0x8311` `mod_request_map_update`,
+/// `0x8312` `mod_critter_heal_injury`, `0x8313` `mod_marker_set` and
+/// `0x8314` `mod_marker_clear`)
 /// and, since Revision 7, the reader
 /// words [`READER_WORDS`]. Every other word of the range is refused at load
 /// in every session.
@@ -138,7 +140,7 @@ pub const READER_WORDS: std::ops::RangeInclusive<u16> = 0x8320..=0x8322;
 pub struct ModWords;
 impl ModWords {
     /// The runs, ascending.
-    pub const RUNS: [std::ops::RangeInclusive<u16>; 2] = [0x8300..=0x8310, READER_WORDS];
+    pub const RUNS: [std::ops::RangeInclusive<u16>; 2] = [0x8300..=0x8314, READER_WORDS];
     /// Whether `word` is a defined mod word.
     pub fn contains(&self, word: &u16) -> bool {
         Self::RUNS.iter().any(|run| run.contains(word))

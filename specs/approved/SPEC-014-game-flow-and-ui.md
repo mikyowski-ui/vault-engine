@@ -128,6 +128,7 @@ Evidence areas in reference revision R1 (source file paths and line ranges are w
   - Section 3.44: no R1 sequence uses the outline animation step (item 47).
   - Section 3.18: the Combat messages row points to SPEC-007 §3.12.
 - **R1-rev14 (2026-11-01, Team A).** On the owner's brief, section 3.19 points to SPEC-020's Phase L1. No rule of this spec changes, and section 3.3's main menu is untouched.
+- **R1-rev15 (2026-12-20, engine extension).** SPEC-024a Revision 12's objective markers: new section 3.47. The automap window draws a marker of the loaded map's shown elevation at its hex; the world map draws every marker at the town (Fallout 1) or city circle (Fallout 2) that holds its map, an unseen map's included. A default mark in existing palette colors, with no art file. A session with no marker draws exactly as before. Decisions D-6 to D-8. Provenance: the implementing side, 2026-12-20, the owner's brief "five mod-scripting gaps (after Engine Wave 2B-6)", item 4. Sources: the project's own approved specs and the owner's brief. No decompilation, disassembly, re-implementation source or game asset was used; no source path, no 40-character hexadecimal string and no code listing was added.
 - **R1-rev13 (2026-11-01, Team A).** On the owner's brief, sections 3.27 and 3.44: the in-world cursor is always the top layer. This deliberately leaves R1, which drew it in the flat pass. See Decisions at the end of this spec.
 
 ## 2. Binary Layout / Data Format (Byte Offset Tables)
@@ -3223,6 +3224,15 @@ The chosen offset from the hex is kept. Each draw places the box at the hex's cu
 
 **Gating.** No preference hides floating text. `float_msg` is not gated by `combat_messages` or `combat_taunts`, and it works in and out of combat. Taunts are gated by `combat_taunts`. A taunt is also skipped while any floating text exists anywhere, including texts waiting for removal and stale texts from another map or elevation (SPEC-009 §3.17). `[Must-match]`
 
+### 3.47 Objective Markers (R1-rev15)
+
+For the objective markers of SPEC-024a Revision 12 section 7.9:
+
+1. **The mark.** `[May-improve]` No art file is read. The mark of a point `(x, y)` is 14 pixels in color key `0x7FE0` (yellow): `(x, y)` and `(x + 1, y)`, and the 12 pixels at Manhattan distance 3 from `(x, y)`, a diamond outline (D-6).
+2. **The automap window.** `[Must-match]` After section 3.33's objects, the window draws the mark of every marker on the loaded map and on the elevation it shows, at the hex's window pixel `(449 - 2c, 8 + 2r)` from the window origin, in ascending marker `id`. Like the objects, each pixel is drawn only on the screen. A marker on another elevation or map draws nothing here (D-7).
+3. **The world map.** `[Must-match]` After the party, destination, travel-dot and flash markers of section 3.39 (and SPEC-019 section 3.12), and before the frame, the screen draws the mark of every place that holds a marker's map (SPEC-024a section 7.9 item 10), at that place's window pixel, each place once, clipped to the view. It draws them whether or not the place is known, the map seen, or an encounter flashing (D-8).
+4. **Unchanged.** With no marker, both screens draw exactly as before.
+
 ## 4. Synthetic Test Fixtures (Hex / Text)
 
 These vectors are invented and computed from the rules above; none is a shipped asset.
@@ -3699,3 +3709,13 @@ Update notes (2026-11-01, R1-rev13, Team A): sections 3.27 and 3.44 make the cur
 | --- | --- | --- | --- |
 | D-4 | The main menu and every rule of this spec stay as they are, and Phase L1 is specified in SPEC-020 | Owner instruction (brief of 2026-11-01) | The brief keeps the vanilla main menu untouched |
 | D-5 | Alt+L is caught by the shell before section 3.19 | Team A default | No key of this spec uses it, and a text field must not receive it |
+
+Update notes (2026-12-20, R1-rev15, implementing side): new section 3.47, on SPEC-024a Revision 12's objective markers. No art, map, script or engine code of the reference was read.
+
+## Decisions (R1-rev15)
+
+| ID | Decision | Class | Why |
+| --- | --- | --- | --- |
+| D-6 | A default mark drawn in one palette color, with no art file, the same shape on both screens | Owner instruction (2026-12-20) that a default mark is enough; implementing-side default for its shape and color | No new art is required; yellow is none of the automap's object colors and stands out on the world map's terrain |
+| D-7 | The automap window draws markers over its objects, on the shown elevation only | Implementing-side default | The objective must stay visible where a wall or the player covers its hex |
+| D-8 | On the world map the mark draws over the party's marker, under the frame, clipped to the view | Implementing-side default | The party usually stands on the town that holds the objective, and its triangle would hide a mark drawn under it |

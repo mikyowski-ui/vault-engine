@@ -582,7 +582,10 @@ impl<A: WorldAssets> WorldHost<A> {
         let enhanced = self.preset() == crate::EnginePreset::Enhanced
             && !(self.world.companion_distance.is_empty() && self.world.enhanced.is_empty());
         let sleepers = !self.world.sleepers.is_empty();
-        if enhanced || sleepers {
+        // SPEC-024a Revision 12 §7.9: so is the markers' table, only when a
+        // marker is set.
+        let markers = !self.world.markers.is_empty();
+        if enhanced || sleepers || markers {
             let mut text = if enhanced {
                 crate::companion::write_sidecar(&self.world.companion_distance)
                     + &crate::doors::write_table(&self.world.enhanced.opened_doors)
@@ -590,6 +593,7 @@ impl<A: WorldAssets> WorldHost<A> {
                 String::from("# Vault Engine state (SAVE.DAT is unchanged).\n")
             };
             text += &crate::sleep::write_table(&self.world.sleepers);
+            text += &crate::markers::write_table(&self.world.markers);
             files.push((crate::companion::SIDECAR.to_string(), text.into_bytes()));
         }
         // SPEC-024b §5.8: under sfall mode the sidecar is always written,
@@ -733,6 +737,12 @@ impl<A: WorldAssets> WorldHost<A> {
             Some(text) => crate::sleep::parse_table(text).map_err(WorldError::Invalid)?,
             None => Default::default(),
         };
+        // SPEC-024a Revision 12 §7.9: the `[objective_markers]` table, read
+        // under any preset.
+        let markers = match &sidecar {
+            Some(text) => crate::markers::parse_table(text).map_err(WorldError::Invalid)?,
+            None => Default::default(),
+        };
         self.install_sfall = sfall;
         let applied = match tables {
             Some(tables) => self.apply_fallout2_save(save, maps, automap, tables),
@@ -745,6 +755,7 @@ impl<A: WorldAssets> WorldHost<A> {
         self.world.enhanced = enhanced;
         self.world.sleepers = sleepers;
         self.world.restamp_sleepers();
+        self.world.markers = markers;
         Ok(())
     }
     /// SPEC-018 §7: restore a validated Fallout 2 slot: its world state is

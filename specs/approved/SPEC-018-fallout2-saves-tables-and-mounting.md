@@ -1,6 +1,6 @@
 # SPEC-018: Fallout 2 Mounting, Saves and Data Tables
 
-**Status:** approved. Section 1 is an owner decision of 2026-10-25; the rest by the Spec-Author sub-agent (Team A), 2026-10-25, under AGENTS.md "Spec Authoring (Team A)". Revision 2 (retail corpus audit) and Revision 3 (AI packets, player locals) by the coordinator, 2026-10-25. Revision 4 (the Fallout 2 character sheet) by the Spec-Author sub-agent (Team A), 2026-10-26, verified against the owner's retail install. Revision 5 (Team A, 2026-10-31) carries in SPEC-024c section 5. Revision 6 (Team A, 2026-11-01) adds the install report rules and version 19 maps.
+**Status:** approved. Section 1 is an owner decision of 2026-10-25; the rest by the Spec-Author sub-agent (Team A), 2026-10-25, under AGENTS.md "Spec Authoring (Team A)". Revision 2 (retail corpus audit) and Revision 3 (AI packets, player locals) by the coordinator, 2026-10-25. Revision 4 (the Fallout 2 character sheet) by the Spec-Author sub-agent (Team A), 2026-10-26, verified against the owner's retail install. Revision 5 (Team A, 2026-10-31) carries in SPEC-024c section 5. Revision 6 (Team A, 2026-11-01) adds the install report rules and version 19 maps. Revision 7 (the implementing side, 2026-12-20) adds per-quest logs in the Pip-Boy (section 5.10).
 
 **Provenance:** Team A (the Spec-Author sub-agent), 2026-10-25, from the
 coordinator's brief of the same day and the owner's archive-role decision
@@ -114,6 +114,25 @@ change below is marked "(Revision 5)", and Decision R18 records them:
 
 With sfall mode off, or with no `ddraw.ini`, sections 6.1, 6.4, 6.5 and 6.6 are
 unchanged. The retail tables keep every record they have.
+
+**Revision 7 (per-quest logs), 2026-12-20.**
+
+- **Provenance.** Written by the implementing side (not Team A), 2026-12-20,
+  from the owner's brief "five mod-scripting gaps (after Engine Wave 2B-6)",
+  item 3 "Per-quest log text in the Pip-Boy", with the implementing side's
+  lead's instructions for that item. Sources: the project's own approved
+  specifications (this one, SPEC-008 §3.8, SPEC-014 §3.41, SPEC-019 §3.10,
+  SPEC-021 and SPEC-024a) and the owner's brief. No decompilation,
+  disassembly, re-implementation source, game asset or retail data was
+  consulted.
+- **What changes.** Section 5.10 is new: an optional `[[quest_log]]` table in
+  a mod layer's manifest, the rule for which rows show, what selecting a
+  quest does on a location's Pip-Boy page, and the log view. Section 5.9
+  points to it, vector 8.7.1 is new, and Decisions R20 to R28 record the
+  choices.
+- **What does not change.** A game or mod with no `[[quest_log]]` row draws,
+  acts, saves and hashes exactly as before: existing screens, state hashes,
+  replay digests and oracle vectors stay as they are.
 
 ## 1. Archive roles and mounting `[Must-match: owner decision, 2026-10-25]`
 
@@ -1109,6 +1128,107 @@ chosen by step 1 below. No group is spawned and no counter changes. (R6)
   `**END-DISK**`, `**END-PAR**`, the 35-record page, and its `[May-improve]`
   safe rules (last-page index and stopping at the window).
 - The Pip-Boy component of `SAVE.DAT` still has zero bytes.
+- **Per-quest logs** (Revision 7). A mod layer may add log lines to quests;
+  section 5.10 defines them. Without any such line, this section is
+  unchanged.
+
+### 5.10 Per-quest logs (Revision 7)
+
+Engine extension. Every rule below changes nothing for a game with no
+`[[quest_log]]` row. Tags as in section 3.1; `[May-improve]` covers the log
+view's layout only (the owner's brief).
+
+**The manifest table.** `[Must-match]` (R20) A mod layer's `vault-mod.toml`
+(SPEC-024a §2) may hold any number of `[[quest_log]]` array tables. Each row
+has exactly these five keys, all required:
+
+| Key | Value |
+| --- | --- |
+| `quest` | A decimal integer from 0 to 65535: the quest's row in `data/quests.txt`, counted from 0 over the valid records as vector 8.7 numbers them (a dropped line takes no number). |
+| `global` | A decimal integer from 0 to 16777215: a campaign variable index. |
+| `min` | A decimal integer from -2147483648 to 2147483647. |
+| `msg` | A string: one file name ending `.msg` in any case, with no folder and no control byte. It is read as `text/<language>/game/<msg>` through the mounted layers, exactly as a `[[readers]]` definition's `messages` file is (SPEC-024a Revision 7). |
+| `line` | A decimal integer from 0 to 2147483647: a message number in that file. |
+
+- **Bad rows.** (R21) A missing key, an unknown key, a repeated key, a value
+  of the wrong type, a number that is not a decimal integer or is out of
+  range, and a `msg` that is not such a file name are each a manifest
+  error, as in every other manifest table. The error names the line: the
+  key's line, or the row's `[[quest_log]]` line for a missing key. The
+  manifest, and with it the layer's registrations, then fails to load. No
+  row is dropped silently.
+- **No conflicts.** (R22) Rows never conflict. Two equal rows, in one
+  manifest or in two, both stay. A `[[quest_log]]` row is display data: it
+  does not make its layer scripted (SPEC-024a §2.1), so it needs neither
+  `id` nor `api`.
+- **Order.** (R23) A manifest's rows keep table order. Across mods, the
+  rows of the lowest enabled layer come first, in load order, then each
+  higher layer's. This order is "table order" everywhere below.
+- **Unchecked at load.** `[Safe rule]` (R26) No row is checked against the
+  game when the layers load. A row naming a quest the table does not have
+  never shows. A row whose `global` is at or past the campaign's variable
+  count never shows. A row whose message is missing is handled when the log
+  is built (below).
+
+**Shown rows.** `[Must-match]` A row shows while its campaign variable
+exists and has a value v with `v >= min`. The test is made each time a
+location page or a log is built, from the current globals. Nothing about it
+is stored.
+
+**Selecting a quest.** (R24) The existing Pip-Boy has no quest selection: on
+a location's detail view (SPEC-014 §3.41.3, under Fallout 2 SPEC-019 §3.10)
+only BACK responds. This revision adds the smallest selection:
+
+- When at least one quest listed on the detail view has a shown row, the
+  page also creates row zones (SPEC-014 §3.41.2) with first line s = 3, one
+  per drawn quest line: each wrapped line of each listed quest, in drawing
+  order, which puts each zone on its line. Zone k reports row k + 2. Zones
+  are created only while 3 + k is below 20, so at most 17 exist (lines 3 to
+  35).
+- A release on a line of a quest with a shown row plays `ib1p1xx1`, draws
+  every line of that quest in selection yellow (key 32747) for 200
+  milliseconds, then shows the quest's **log view**. Input waits during the
+  200 milliseconds, as for any flash.
+- A release on a line of a quest without a shown row does nothing and plays
+  nothing.
+- When no listed quest has a shown row, the page creates no row zones. It
+  is then SPEC-014's detail view, unchanged in pixels and behavior.
+
+**The log view.** `[May-improve]` (R25) It is laid out and driven as the
+holodisk reading view of SPEC-014 §3.41.3:
+
+- Line 1, on page 0 only: the location's title line, exactly as the detail
+  view draws it.
+- From line 3, at most 35 lines a page, one per screen line: first the
+  quest's own line, "N. text" with the detail view's number, wrapped to 350
+  pixels by SPEC-014's shared wrapper and drawn as the detail view draws it
+  (x = 262; key 992, or key 8804 struck through when completed); then, for
+  each shown row of the quest in table order, one blank line and the row's
+  message wrapped to 350 pixels, at x = 262 in key 992.
+- The last-page index is `floor((lines - 1) / 35)`, at least 0. The page
+  counter, BACK and MORE or DONE on line 40, the Back zone, and the page
+  keys follow the reading view's table, except that each action that
+  returns to the list view there returns to the location's detail view
+  here.
+- A wrap failure (more than 63 lines) skips that text, as on the detail
+  view. A row whose text fails to wrap adds no blank line.
+- **Missing message.** `[Safe rule]` (R26) A row whose message number is
+  absent from its file, or whose file is absent, is skipped: no blank line
+  and no `Error` placeholder. Each skipped row gives one diagnostic each
+  time the log is built.
+
+**State.** `[Must-match]` (R27) The log is read-only interface, derived from
+campaign globals and messages when it is built. It is not saved (the
+Pip-Boy component stays zero bytes), it is outside every state, combat and
+replay hash and digest (SPEC-021), and it changes nothing in the world. It
+draws nothing outside the Pip-Boy's own pages. A session with no
+`[[quest_log]]` row draws and acts byte for byte as before this revision.
+
+**Profiles.** (R28) The rules apply wherever this specification's quest
+table exists, that is under the Fallout 2 profile (section 4.6). Fallout 1's
+fixed quest table (SPEC-008 §3.8) has no `quests.txt` row numbers, so under
+Fallout 1 no row ever shows and its detail view is unchanged. A manifest
+with rows loads under either profile.
 
 ## 6. New-game flow data
 
@@ -1775,6 +1895,44 @@ With global 12 = 1 and 13 = 0, the disk list holds ordinal 0 only, titled by
 `pipboy.msg` 400, with content from 1000 to at most 1499. A value of -1 in
 global 12 would not acquire it.
 
+#### 8.7.1 Per-quest logs (Revision 7)
+
+The table above, with `quests.msg` 100 "Kill bugs" and 101 "Find Vic", and
+`map.msg` 1500 "Arroyo". One mod layer has these `[[quest_log]]` rows, in
+this table order, all with `msg = "tc_log.msg"`:
+
+| Row | `quest` | `global` | `min` | `line` |
+| --- | ---: | ---: | ---: | ---: |
+| A | 0 | 7 | 2 | 1201 |
+| B | 0 | 7 | 1 | 1200 |
+| C | 0 | 7 | 0 | 1299 |
+| D | 1 | 8 | 9 | 1202 |
+
+The layer's `text/english/game/tc_log.msg` has 1200 "The elder asked for
+help.", 1201 "The bugs are in the cave." and 1202 "Short.", and no 1299.
+
+- Globals 7 = 1 and 8 = 2: Arroyo's page lists "1. Kill bugs" (active) and
+  "2. Find Vic" (completed), each one line. Quest 0 has shown rows, so the
+  page has row zones on lines 3 and 5. A release on line 5 does nothing (row
+  D needs 9). A release on line 3 flashes quest 0, then shows its log:
+  "1. Kill bugs", a blank line, and "The elder asked for help." Row A is
+  below its minimum (1 < 2). Row C shows but its message is missing, so it
+  is skipped with one diagnostic. The log has one page, with DONE.
+- Global 7 = 2: the log is "1. Kill bugs", a blank line, "The bugs are in
+  the cave.", a blank line, and "The elder asked for help.": row A first,
+  as the table has it.
+- BACK or DONE returns to Arroyo's page.
+- Without the layer, or with row D alone, Arroyo's page has no row zones
+  and draws the same pixels as without this revision. The Den's page never
+  has row zones here.
+- Paging: a quest whose own line is one line, with 17 shown one-line rows,
+  has 35 lines and one page. With 18 such rows it has 37 lines, and two
+  pages (last-page index 1).
+- Rows of a lower layer L and a higher layer H, both for quest 0, list L's
+  rows first.
+- Bad rows: `min = 1.5` is an error on its line; a row without `msg` is an
+  error on its `[[quest_log]]` line; `msg = "text/a.msg"` is an error.
+
 ### 8.8 `SAVE.DAT` header
 
 Start from SPEC-008 §4.3's 30051-byte header and replace these ranges:
@@ -2002,7 +2160,8 @@ R1-R6). Each point below holds in SPEC-017, SPEC-018 and SPEC-019 alike.
 - the world-map and town-map screens: area `size` and containment, art
   indices, entrance marker positions, the viewport, the encounter flash,
   dropping to terrain (using section 5.7);
-- `pipboy_active` (SPEC-019 §3.10), the Pip-Boy pages of section 5.9, the
+- `pipboy_active` (SPEC-019 §3.10), the Pip-Boy pages of section 5.9 and
+  the quest logs of section 5.10 (Revision 7), the
   Karma folder from section 4.6's tables, the endgame slides from
   `endgame.txt`;
 - the premade screen (section 6.3), movie flags and callers (section 6.4);
@@ -2080,6 +2239,15 @@ written the same way into every spec it touches.
 | R17 | All 6 retail `premade/*.gcd` sheets are 432 bytes; Fallout 1's 6 are 428. The name sits at `0x174`, the tags at `0x194`, the traits at `0x1A4` and the points at `0x1AC`. Every word from `0x090` to `0x173` is 0 in all 6. Read as SPEC-006's 428 bytes, a premade showed an empty name, its first tag twice, a lost trait, and its second trait as character points | Section 6.3: the 432-byte layout, chosen by exact length; any other length refused; SAVE writes the game's layout. The measured field offsets are `[Must-match]`. Placing the extra word at `0x170`, after the kill category as in SPEC-016 §3.1's prototype, is a structural choice. Its meaning (perhaps the damage type) is not established, so it is kept, written back and given no effect | Team A, Revision 4, measured (re-measured independently of the coordinator's draft) |
 | R18 | SPEC-024c's audit of a mod's tables and sheets: three section headers followed by text were not read as headers, so three map records were lost and a fourth silently took their keys; sheets of 440 bytes; and `ddraw.ini` start keys | Revision 5 carries in SPEC-024c section 5: the header rule of section 3.3, the rules of sections 4.2, 4.3 and 6.3, and defaults in sections 6.1 and 6.3 to 6.6. SPEC-024c stays the full text of each rule, and if the two differ SPEC-024c wins | Owner instruction (brief of 2026-10-31), from a research hand-off. SPEC-024c's D-1 and D-3 are owner approved |
 | R19 | A total conversion's report ended `failed` on valid data: sfall words, version 19 maps and short `.pal` files in mod folders | Section 2.4. `--sfall` chooses the word table and SPEC-016 accepts both map versions. Those two are owner instructions. The auxiliary palette test, and the table's name on the first line, are Team A defaults, because the brief gives the outcome and not the test | Owner instruction (brief of 2026-11-01), with Team A defaults |
+| R20 | Revision 7: the brief asks for a data-driven per-quest log, "for example a `[[quest_log]]` manifest table" | Section 5.10's `[[quest_log]]` table, with its five keys and their ranges. `msg` is resolved as a `[[readers]]` definition's `messages` file. The key grammar lives here; SPEC-024a points to it | Owner instruction (brief of 2026-12-20, item 3). The keys are the implementing side's lead's instruction; the ranges are an implementing-side default |
+| R21 | Revision 7: what a malformed row does | A manifest error naming the line, as for every other manifest table; no row is dropped silently | Implementing-side default, following the manifest's precedent |
+| R22 | Revision 7: equal rows, and whether a row makes its layer scripted | Rows never conflict and both stay. A row is display data and does not make its layer scripted | Implementing-side default |
+| R23 | Revision 7: the order of several mods' rows | The lowest enabled layer's rows first, then each higher layer's; table order within a manifest | Lead instruction (the implementing side's lead) |
+| R24 | Revision 7: the existing Pip-Boy has no quest selection | On a location's page, row zones over the quest lines exist only when a listed quest has a shown row. A release on a line of such a quest flashes it and opens its log; any other line does nothing | Implementing-side default, on the lead's instruction to choose the smallest sensible selection |
+| R25 | Revision 7: where the log shows, and how it wraps and pages | A log view laid out and paged as a holodisk: the location's title, the quest's own line, then a blank line and each shown row's message, 35 lines a page. BACK and DONE return to the location's page | Implementing-side default; `[May-improve]` by the owner's brief |
+| R26 | Revision 7: rows the game cannot honour | A missing message skips the row with one diagnostic (lead instruction). A quest the table lacks, or a global past the campaign's variables, never shows (implementing-side default) | Lead instruction and implementing-side default |
+| R27 | Revision 7: state | Read-only interface derived from globals and messages: never saved, outside every hash and digest; a game without rows is byte-identical | Owner instruction (the brief: every item changes nothing for a game or mod that does not use it) and lead instruction |
+| R28 | Revision 7: the Fallout 1 profile | Rows apply where this specification's quest table exists. Fallout 1's fixed table has no `quests.txt` rows, so no row ever shows there | Lead instruction |
 | R6 | Other contradictions | Script-directed travel is SPEC-019's direct move. Encounter suppression uses SPEC-019's area circles. This spec defines dropping to terrain, the map known/visited flags, the saved area positions, the `metarule3` 104 entrance match, the world-map music, display and location names, and the `genrep.txt`, `karmavar.txt` and `endgame.txt` grammars. SPEC-011's progression tables apply provisionally. The Fallout 2 `ai.txt` keys and town reputations are not read | Team A default, reconciliation 2026-10-25 |
 
 ## 11. Verification notes
@@ -2124,3 +2292,8 @@ written the same way into every spec it touches.
   reads no mod data of its own, and SPEC-024c's vectors stay in
   `oracle/SPEC-024c/`. Rules that need a real install stay unchecked, as
   SPEC-024c section 7 says. The ingestion patterns were rechecked by search.
+- [x] Revision 7 (2026-12-20) was written by the implementing side from the
+  owner's brief and the approved specifications. It uses synthetic data only
+  (vector 8.7.1) and reads no install or mod. The ingestion patterns were
+  checked by search: no source-tree path, no 40-character hex string and no
+  code listing.

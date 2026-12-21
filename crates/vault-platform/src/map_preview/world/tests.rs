@@ -697,3 +697,34 @@ fn the_campaign_fixture_loads_and_its_exits_join_up() {
 
 #[path = "marker_tests.rs"]
 mod markers;
+
+/// SPEC-024a Revision 12 §7.9 / SPEC-014 R1-rev15: an objective marker
+/// draws its default mark at the centre of the town that holds its map,
+/// whether or not the player has seen the map, over the party's triangle.
+#[test]
+fn spec024a_rev12_the_world_map_shows_a_marker_on_its_town() {
+    use vault_core::{ui::automap, worldmap};
+    let dir = corpus();
+    let mut preview = preview(dir.path());
+    assert!(preview.step(KeyCode::KeyW));
+    let before = preview.image().unwrap();
+    // A map of Vault 13 (town 0) the player has never left: unseen.
+    let map = (0..worldmap::MAP_COUNT as i32)
+        .find(|map| {
+            worldmap::map_town(*map) == 0 && *map != preview.host.world.map.header.map_number
+        })
+        .unwrap();
+    assert!(!preview.host.world.map_seen(map));
+    assert!(preview.host.set_marker(1, map, 0, 100));
+    assert!(preview.host.world.automap_markers(map, 0).is_empty());
+    let image = preview.image().unwrap();
+    let centre = worldmap::screen::window(worldmap::town_center(0).unwrap(), world(&preview).view);
+    let color = automap::OBJECTIVE.resolve(&preview.palette);
+    let mark = automap::objective_mark(centre);
+    for at in &mark {
+        assert_eq!(pixel(&image, *at), color, "{at:?}");
+    }
+    assert_ne!(image.pixels(), before.pixels());
+    preview.host.world.markers.clear();
+    assert_eq!(preview.image().unwrap().pixels(), before.pixels());
+}

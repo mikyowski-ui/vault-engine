@@ -25,6 +25,9 @@ Text formats: TSV files have one header row. A `-` means "not used".
   (written by the implementing side on the owner's decisions of 2026-11-27) adds
   the eleventh row, `0x830A` `mod_art_fid`. Revision 7 (implementing side, on the
   owner's brief of 2026-12-01) adds the rows `0x8320` to `0x8322`, the reader words.
+  Revision 12 (implementing side, on the owner's brief "five mod-scripting gaps" of
+  2026-12-20) adds the rows `0x8311` to `0x8314`: the map-update, heal-injury and
+  objective-marker words.
 - `reader.rs` (Revision 7): the synthetic reader data of section 9.7, compiled as
   `vault_fixtures::reader`: the two message files, a terminal and a document
   definition, a manifest builder and a small opening script.

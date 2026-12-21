@@ -430,3 +430,35 @@ fn characterization_fallout2_travel_and_entry() {
 mod markers;
 #[path = "mod_city_tests.rs"]
 mod mod_city;
+
+/// SPEC-024a Revision 12 §7.9 / SPEC-014 R1-rev15: under Fallout 2 an
+/// objective marker draws at the centre of the city circle whose area
+/// holds its map, for a map the player has not visited too.
+#[test]
+fn spec024a_rev12_the_world_map_shows_a_marker_on_its_city() {
+    use vault_core::ui::automap;
+    let dir = corpus();
+    let mut preview = preview(dir.path());
+    open(&mut preview);
+    let before = preview.image().unwrap();
+    let (map, position) = {
+        let state = state(&mut preview);
+        let city = &state.tables.city;
+        let map = (0..state.tables.maps.count() as i32)
+            .find(|map| *map != 2 && city.area_of_map(*map) == 0)
+            .unwrap();
+        (map, state.areas[0].position)
+    };
+    assert!(!preview.host.world.map_seen(map));
+    assert!(preview.host.set_marker(4, map, 0, 1000));
+    assert!(preview.host.world.automap_markers(map, 0).is_empty());
+    let image = preview.image().unwrap();
+    let centre = screen::window(position, world(&preview).view);
+    let color = automap::OBJECTIVE.resolve(&preview.palette);
+    for at in automap::objective_mark(centre) {
+        assert_eq!(pixel(&image, at), color, "{at:?}");
+    }
+    assert_ne!(image.pixels(), before.pixels());
+    preview.host.world.markers.clear();
+    assert_eq!(preview.image().unwrap().pixels(), before.pixels());
+}

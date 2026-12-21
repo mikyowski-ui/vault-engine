@@ -1,6 +1,6 @@
 # SPEC-021: Deterministic State Hash, Combat Sub-Hash, and Trace Oracles
 
-**Status:** approved by the Spec-Author sub-agent (Team A), 2026-10-27, under AGENTS.md "Spec Authoring (Team A)". Revision 4 (Team A, 2026-10-30), with a prose correction of the same day; Revision 5 (owner brief, implemented 2026-12-16); Revision 6 (owner brief addendum, implemented 2026-12-16); Revision 7 (owner instruction, implementing side, 2026-12-20); Revision 8 (owner brief "sleeping critters", implementing side, 2026-12-20); see "Revision history".
+**Status:** approved by the Spec-Author sub-agent (Team A), 2026-10-27, under AGENTS.md "Spec Authoring (Team A)". Revision 4 (Team A, 2026-10-30), with a prose correction of the same day; Revision 5 (owner brief, implemented 2026-12-16); Revision 6 (owner brief addendum, implemented 2026-12-16); Revision 7 (owner instruction, implementing side, 2026-12-20); Revision 8 (owner brief "sleeping critters", implementing side, 2026-12-20); Revision 9 (owner brief "five mod-scripting gaps", implementing side, 2026-12-20); Revision 10 (owner decision on the same brief's large-battle findings, implementing side, 2026-12-20); see "Revision history".
 
 **Provenance.** Author: the Spec-Author sub-agent (Team A), 2026-10-27.
 Sources:
@@ -189,6 +189,26 @@ from the written files alone (section 7).
   Decisions D-67 to D-70. The magic stays `VSH1`: a world with no sleeper
   writes the same stream as before, so no vector, golden, checkpoint stream or
   replay digest changes (D-67). Test T21.
+- **Revision 9 (2026-12-20).** Adds the optional `MARK` part of the world
+  stream (section 2.10), for SPEC-024a Revision 12's objective markers.
+  Provenance: the implementing side, 2026-12-20, the owner's brief "five
+  mod-scripting gaps (after Engine Wave 2B-6)", item 4. Sources: the
+  project's own approved specs and the owner's brief. It holds no source
+  path, no 40-character hash and no code listing. Decisions D-71 to D-73.
+  The magic stays `VSH1`: a world with no marker writes the same stream as
+  before, so no vector, golden, checkpoint stream or replay digest changes
+  (D-71). Test T22.
+- **Revision 10 (2026-12-20).** Three changes to the replay's `fight`
+  command (section 3.13), from the large-battle measurements of the owner's
+  brief "five mod-scripting gaps (after Engine Wave 2B-6)", item 5, and the
+  owner's decision of 2026-12-20 to make all three: instant playback while
+  the command runs, a stricter `won`, and a team clause that reads the player
+  only. Provenance: the implementing side, 2026-12-20. Sources: the
+  project's own approved specs, the owner's brief and the owner's decision.
+  It holds no source path, no 40-character hash and no code listing.
+  Decisions D-74 to D-76. No state-hash part changes; a log with a `fight`
+  command may report different ticks, rounds and results and so a different
+  digest, and a log without one is unchanged.
 
 ## Clean-Room Rules for Research Agents
 - Document ONLY binary layouts (byte offsets, endianness, data types), mathematical formulas, state transitions, and observable behavior.
@@ -327,7 +347,8 @@ The world stream is the concatenation of these parts, in this order.
 | 13 | variable | seq(LVAR slice record), section 2.8 |
 
 The stream ends after part 13, or (Revision 8) after the optional part 14
-of section 2.9 when the loaded map has a sleeping critter. There is no
+of section 2.9 when the loaded map has a sleeping critter, or (Revision 9)
+after the optional part 15 of section 2.10 when an objective marker is set. There is no
 terminator. `state_hash` is the
 FNV-1a 64 hash of this stream. `[Must-match]`
 
@@ -470,6 +491,35 @@ covered again when its map is loaded. The combat sub-hash stream (section
 
 Example: one sleeper with handle index 3, generation 1, appends
 `53 4C 45 50 01 00 00 00 03 00 00 00 01 00 00 00` to the stream.
+
+### 2.10 The Markers Part (Revision 9)
+
+`[Must-match]` When at least one objective marker is set (SPEC-024a
+Revision 12 section 7.9), the stream gains, after part 13 and after part 14
+when that is present:
+
+| Order | Bytes | Content |
+| ---: | --- | --- |
+| 15a | 4 | Tag `MARK` (`4D 41 52 4B`) |
+| 15b | variable | seq(marker record), in ascending order of `id`, one per `id` |
+
+A marker record is 16 bytes:
+
+| Offset | Bytes | Field |
+| ---: | --- | --- |
+| `+0x00` | 4 | i32 `id` |
+| `+0x04` | 4 | i32 map number |
+| `+0x08` | 4 | u32 elevation, 0 to 2 |
+| `+0x0C` | 4 | i32 hex, 0 to 39999 |
+
+With no marker, neither the tag nor the sequence is written: the stream is
+byte for byte what Revision 8 wrote (D-71). Markers are game state, not map
+state, so every marker is covered whichever map is loaded (D-72). The combat
+sub-hash stream (section 2.7) does not change (D-73).
+
+Example: one marker with `id` 3 at hex 513 of elevation 1 of map 7 appends
+`4D 41 52 4B 01 00 00 00 03 00 00 00 07 00 00 00 01 00 00 00 01 02 00 00`
+to the stream.
 
 ## 3. Behavioral Rules & Edge Cases
 
@@ -1089,7 +1139,7 @@ Team A) does all of this: `[Must-match]`
 No existing golden is re-recorded. The magics, T1 to T12 and the vectors of
 sections 5.1 to 5.8 stay as they are.
 
-### 3.13 The Replay's `fight` Command (Revisions 5 and 6)
+### 3.13 The Replay's `fight` Command (Revisions 5, 6 and 10)
 
 A replay log is written before the run, so it cannot react to a fight. The
 `fight` command hands the fight to the autoplay agent's combat tactician, the
@@ -1113,15 +1163,26 @@ start. A game tick is one 16 ms frame. `[Must-match]`
    turns the agent chooses exactly as in an autoplay run: target, healing,
    reloads, fists, ending turns, and asking to end combat when no hostile is
    left. Non-player turns run as the frames run them.
-4. It ends when combat ends (`won`: none of the fight's hostiles stands alive on
+4. It ends when combat ends (`won`: none of the fight's foes stands alive on
    the map; `ended`: otherwise, for example by a script), when the player dies
-   (`died`), or after `max_ticks` ticks in all (`timeout`).
+   (`died`), or after `max_ticks` ticks in all (`timeout`). Revision 10: the
+   fight's foes are its hostiles (below) and every critter, other than the
+   player, on a team of which an active combatant was seen with the player
+   as its opponent, whether that critter joined the combat or not (D-75).
+
+**Playback (Revision 10).** `[Must-match]` While the command runs, attack
+shows and the world's sequences play to their end as they are registered
+(SPEC-007's instant playback), whatever playback the session uses; the
+session's own playback is put back when the command ends, by any result or
+by an error. A round then takes a few frames instead of waiting for each
+animation (D-74).
 
 **Hostile to the player (Revision 6).** `[Must-match]` A critter is hostile to
 the player when it is alive, is not the player, is on a team other than the
 player's, and either its opponent (the critter it fights, SPEC-009 §3.4's last
 attacker reference) is on the player's team, or another living active combatant
-on its own team has such an opponent (D-57). The agent's combat targets are the
+on its own team has the player as its opponent (D-57; Revision 10, D-76: until
+Revision 10 a teammate's opponent anywhere on the player's team counted). The agent's combat targets are the
 active combatants hostile to the player: one whose opponent is the player first,
 then the nearest, then the lower `raw.id`. With none, it asks to end combat; a
 neutral left in the combat list does not keep the fight going. A neutral that
@@ -1406,6 +1467,11 @@ The implementer writes at least these tests. They use synthetic data only.
   it restores both. A log's `check` records report the state before and after
   a word changes it and across a save and a load; a failed `expect` and a
   missing critter fail with the command's identifier.
+
+- **T22. Markers (revision 9).** A world with no marker writes the same
+  stream and hash as before; setting one appends exactly section 2.10's bytes
+  and changes `state_hash` but not `combat_hash`; clearing it restores both;
+  a slot saved with markers loads them, and so the same `MARK` part.
 
 ## 5. Synthetic Test Fixtures (Hex / Text)
 
@@ -2307,6 +2373,41 @@ a sleeper and every existing value to stay.
   asks that a scenario can check the state; `checks` is left out when empty,
   as `fights` and `saves` are.
 
+Revision 9 adds these decisions, on the owner's brief "five mod-scripting
+gaps (after Engine Wave 2B-6)", which requires the markers to be saved and
+every existing value to stay.
+
+- **D-71 (implementing-side default).** The markers are covered by an
+  optional trailing part after the sleepers part, and the magic stays
+  `VSH1`, as D-67 did for the sleepers and for the same reason.
+- **D-72 (implementing-side default).** Every marker is covered, not only
+  those on the loaded map: a marker belongs to the game, is saved with it,
+  and a script may set one on any map.
+- **D-73 (implementing-side default).** `combat_hash` does not cover the
+  markers: they change nothing in combat.
+
+Revision 10 adds these decisions. The owner decided on 2026-12-20 to make
+all three changes; how each is drawn is the implementing side's.
+
+- **D-74 (owner decision; implementing-side form).** Instant playback for
+  the command's duration. Measured on synthetic fights under the desktop's
+  real-time playback, about 99 percent of a large fight's frames waited for
+  animations: 100 or more participants passed the 6000-tick default, and 150
+  took about 71,000 ticks with ten-frame art. Under instant playback the
+  same fights take well under a thousand. The budget and its default are
+  unchanged.
+- **D-75 (owner decision; implementing-side form).** A foe of the fight's
+  team that never noticed it (out of its perception, facing away) kept
+  `won` true while it stood. A team counts once one of its active members
+  goes for the player in person, so a team made hostile only by a quarrel
+  with an ally (D-76) is not swept in.
+- **D-76 (owner decision; implementing-side form).** An ally's stray shot
+  made the neutral it hit go for that ally, which made its whole team
+  hostile, and the tactician then killed every one of them (40 of 40 in the
+  measurement). The critter that goes for a member of the player's team is
+  still hostile itself; its teammates become hostile only when one of them
+  goes for the player.
+
 ## 7. Clean-Room Verification Checklist
 
 - [x] Zero C/C++ code snippets or struct definitions included.
@@ -2340,6 +2441,15 @@ a sleeper and every existing value to stay.
   "sleeping critters" and the engine it builds; the section 2.9 example was
   checked against the engine's test of the encoder. No implementation-source
   path, no 40-character hexadecimal string and no code listing.
+- [x] Revision 9: written by the implementing side from the owner's brief
+  "five mod-scripting gaps (after Engine Wave 2B-6)" and the engine it
+  builds; the section 2.10 example was checked against the engine's test of
+  the encoder. No implementation-source path, no 40-character hexadecimal
+  string and no code listing.
+- [x] Revision 10: written by the implementing side from the owner's brief
+  "five mod-scripting gaps (after Engine Wave 2B-6)", item 5, and the
+  owner's decision. No implementation-source path, no 40-character
+  hexadecimal string and no code listing.
 - [x] Revision 3: the four art files were written by a throwaway script from
   SPEC-001 section 2.2's header layout and section 2.3's frame record. A
   second, separate script read only the written files. It decoded each by

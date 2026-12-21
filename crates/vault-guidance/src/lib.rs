@@ -2,10 +2,12 @@
 //! status. Disk acquisition and quest progress derive only from campaign
 //! globals and localized messages; this version parses no disk/quest
 //! definition text files, and the Pip-Boy save component has zero bytes.
-//! The SPEC-014 §3.41.4 Automaps page grouping is in [`automaps`].
+//! The SPEC-014 §3.41.4 Automaps page grouping is in [`automaps`], and
+//! SPEC-018 Revision 7's per-quest logs are in [`quest_log`].
 use vault_formats::MsgCatalog;
 
 pub mod automaps;
+pub mod quest_log;
 
 include!(concat!(env!("OUT_DIR"), "/pipboy_tables.rs"));
 

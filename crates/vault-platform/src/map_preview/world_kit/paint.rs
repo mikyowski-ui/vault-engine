@@ -164,6 +164,38 @@ impl MapPreview {
             }
         }
     }
+    /// SPEC-024a Revision 12 §7.9 / SPEC-014 R1-rev15: every objective
+    /// marker's default mark at the place that holds its map (the area's
+    /// circle centre, or the town's cell centre), in
+    /// `ui::automap::OBJECTIVE`, clipped to the view. A marker whose map is
+    /// in no area draws nothing.
+    pub(in crate::map_preview) fn draw_objective_markers(
+        &self,
+        painter: &Painter,
+        image: &mut IndexedImage,
+        view: [i32; 2],
+    ) {
+        let places = self.host.world.world_map_markers();
+        if places.is_empty() {
+            return;
+        }
+        let color = painter.color(vault_core::ui::automap::OBJECTIVE);
+        let stride = image.width() as i32;
+        let clip = [
+            VIEWPORT_ORIGIN[0],
+            VIEWPORT_ORIGIN[1],
+            VIEWPORT_SIZE[0],
+            VIEWPORT_SIZE[1],
+        ];
+        for place in places {
+            let centre = screen::window(place, view);
+            for pixel in vault_core::ui::automap::objective_mark(centre) {
+                if inside(clip, pixel) {
+                    image.pixels_mut()[(pixel[1] * stride + pixel[0]) as usize] = color;
+                }
+            }
+        }
+    }
     /// A marker, skipped outside its drawing window and clipped to the view.
     pub(in crate::map_preview) fn draw_marker(
         &self,

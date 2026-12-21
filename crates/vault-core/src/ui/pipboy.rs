@@ -336,6 +336,10 @@ pub fn status_zone_count(locations: usize, disks: usize) -> usize {
 /// counter at y = 48 from x = 580 minus the width of "of", and line 40's
 /// BACK and MORE or DONE.
 pub const RECORD_LINE: i32 = 3;
+/// SPEC-018 Revision 7 §5.10: a location's page draws its quests from line
+/// 3, each wrapped line two lines below the last; the quest-line zones
+/// start there.
+pub const QUEST_LINE: i32 = 3;
 pub const COUNTER_Y: i32 = 48;
 pub fn counter_x(of_width: i32) -> i32 {
     580 - of_width
@@ -545,6 +549,15 @@ pub enum StatusView {
         page: usize,
         last_page: usize,
     },
+    /// SPEC-018 Revision 7 §5.10: a selected quest's log, read as a
+    /// holodisk is: the location's key (Back returns to its quests), the
+    /// quest's key, the page shown and the last page.
+    Log {
+        key: usize,
+        quest: usize,
+        page: usize,
+        last_page: usize,
+    },
 }
 /// The Automaps page's views.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -587,13 +600,24 @@ pub enum Highlight {
     None,
     Location(usize),
     Disk(usize),
+    /// §5.10: a quest's lines on its location's page, by the quest's key.
+    Quest(usize),
     Back,
 }
 /// What a flash does when it ends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Deferred {
     Detail(usize),
-    Reading { disk: usize, last_page: usize },
+    Reading {
+        disk: usize,
+        last_page: usize,
+    },
+    /// §5.10: open a quest's log (location key, quest key, last page).
+    Log {
+        key: usize,
+        quest: usize,
+        last_page: usize,
+    },
     StatusList,
     Page(ReadingAction),
 }
@@ -613,6 +637,10 @@ pub struct PageCounts {
     /// The shown area's elevation entries.
     pub entries: usize,
     pub archives: usize,
+    /// SPEC-018 Revision 7 §5.10: the quest lines of a location's page that
+    /// get zones (from line 3, one per drawn line); 0 when no quest there
+    /// has a log row to show, which leaves the page as it was.
+    pub quests: usize,
 }
 /// A control of the Pip-Boy window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -659,6 +687,10 @@ pub enum PipBoyOutcome {
     /// The r-th holodisk (from 1) was chosen: read it, then flash it with
     /// `Highlight::Disk(r)` and `Deferred::Reading`.
     Disk(usize),
+    /// §5.10: the n-th quest line (from 0) of a location's page was
+    /// chosen: when its quest has a log, flash it with `Highlight::Quest`
+    /// and `Deferred::Log`; otherwise nothing.
+    Quest(usize),
     /// A flash began (`ib1p1xx1`).
     Flashing,
     /// An automap area or entry was selected (`ib1p1xx1`).
@@ -721,6 +753,9 @@ impl PipBoyModal {
             None => (0, 0, false),
             Some(Page::Status(StatusView::List)) => {
                 (2, status_zone_count(counts.locations, counts.disks), false)
+            }
+            Some(Page::Status(StatusView::Detail(_))) if counts.quests > 0 => {
+                (QUEST_LINE, counts.quests, true)
             }
             Some(Page::Status(_)) => (0, 0, true),
             Some(Page::Automaps(AutomapView::List)) => (2, counts.areas, false),
@@ -843,9 +878,20 @@ impl PipBoyModal {
             (Some(Page::Status(StatusView::Detail(_))), Zone::Back) => {
                 self.flash(now, Highlight::Back, Deferred::StatusList)
             }
-            (Some(Page::Status(StatusView::Reading { .. })), Zone::Back) => {
-                self.reading_input(ReadingInput::Release(x), now)
+            // §5.10: zone k of the quest lines reports row k + 2.
+            (Some(Page::Status(StatusView::Detail(_))), Zone::Row(row)) => {
+                match usize::try_from(row - (QUEST_LINE - 1))
+                    .ok()
+                    .filter(|line| *line < counts.quests)
+                {
+                    Some(line) => PipBoyOutcome::Quest(line),
+                    None => PipBoyOutcome::None,
+                }
             }
+            (
+                Some(Page::Status(StatusView::Reading { .. } | StatusView::Log { .. })),
+                Zone::Back,
+            ) => self.reading_input(ReadingInput::Release(x), now),
             (Some(Page::Automaps(AutomapView::List)), Zone::Row(row)) => {
                 match usize::try_from(row - 1)
                     .ok()
@@ -878,12 +924,17 @@ impl PipBoyModal {
             _ => PipBoyOutcome::None,
         }
     }
-    /// The reading view's line-40 controls and page keys; elsewhere page
-    /// keys do nothing.
+    /// The reading view's line-40 controls and page keys (a holodisk's or,
+    /// §5.10, a quest log's); elsewhere page keys do nothing.
     pub fn reading_input(&mut self, input: ReadingInput, now: u64) -> PipBoyOutcome {
-        let Some(Page::Status(StatusView::Reading {
-            page, last_page, ..
-        })) = self.page
+        let Some(Page::Status(
+            StatusView::Reading {
+                page, last_page, ..
+            }
+            | StatusView::Log {
+                page, last_page, ..
+            },
+        )) = self.page
         else {
             return PipBoyOutcome::None;
         };
@@ -910,9 +961,27 @@ impl PipBoyModal {
                 page: 0,
                 last_page,
             },
-            Deferred::StatusList | Deferred::Page(ReadingAction::List) => StatusView::List,
+            Deferred::Log {
+                key,
+                quest,
+                last_page,
+            } => StatusView::Log {
+                key,
+                quest,
+                page: 0,
+                last_page,
+            },
+            // §5.10: a log's way back is its location's page.
+            Deferred::Page(ReadingAction::List) => match self.page {
+                Some(Page::Status(StatusView::Log { key, .. })) => StatusView::Detail(key),
+                _ => StatusView::List,
+            },
+            Deferred::StatusList => StatusView::List,
             Deferred::Page(action) => {
-                if let Some(Page::Status(StatusView::Reading { page, .. })) = &mut self.page {
+                if let Some(Page::Status(
+                    StatusView::Reading { page, .. } | StatusView::Log { page, .. },
+                )) = &mut self.page
+                {
                     *page = match action {
                         ReadingAction::Next => *page + 1,
                         _ => page.saturating_sub(1),

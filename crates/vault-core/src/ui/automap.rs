@@ -90,6 +90,22 @@ pub fn pixel(hex: i32) -> Option<[i32; 2]> {
 pub fn player_cross([x, y]: [i32; 2]) -> [[i32; 2]; 3] {
     [[x - 1, y], [x, y - 1], [x, y + 1]]
 }
+/// SPEC-024a Revision 12 §7.9 / SPEC-014 R1-rev15: an objective marker's
+/// default mark, drawn in [`OBJECTIVE`] with no art file: the two pixels of
+/// its hex (or the one world-map pixel and the one to its right) and a
+/// diamond outline of radius 3 around the first, 14 pixels in all.
+pub const OBJECTIVE: ColorKey = ColorKey(0x7fe0);
+pub fn objective_mark([x, y]: [i32; 2]) -> Vec<[i32; 2]> {
+    let mut pixels = vec![[x, y], [x + 1, y]];
+    for dx in -3_i32..=3 {
+        let dy = 3 - dx.abs();
+        pixels.push([x + dx, y - dy]);
+        if dy != 0 {
+            pixels.push([x + dx, y + dy]);
+        }
+    }
+    pixels
+}
 /// The Pip-Boy automap page draws the stored raster: each cell paints 2
 /// pixels wide and 1 tall on a two-row pitch from (238, 105) of the Pip-Boy
 /// window, so the row between two cell rows is never painted (SPEC-014

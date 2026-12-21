@@ -276,7 +276,7 @@ fn spec024a_rev10_sound_words_are_refused_without_manifest_scripting() {
             assert!(load(word, &set.with_mods(true)), "{word:#x}");
         }
     }
-    assert!(!load(0x8311, &WordSet::FALLOUT2.with_mods(true)));
+    assert!(!load(0x8315, &WordSet::FALLOUT2.with_mods(true)));
 }
 
 #[test]

@@ -38,7 +38,10 @@ use vault_core::{
     },
 };
 use vault_formats::{Font, MsgCatalog};
-use vault_guidance::{DiskLine, Holodisk, QuestState, automaps};
+use vault_guidance::{
+    DiskLine, Holodisk, QuestState, automaps,
+    quest_log::{self, LogLine, QuestLog},
+};
 use vault_render::{IndexedImage, TextStyle};
 use winit::keyboard::KeyCode;
 
@@ -62,6 +65,9 @@ pub(crate) struct PipBoy {
     /// The holodisk the reading view's key names (ordinal and pages),
     /// read when it was chosen.
     disk: Option<(usize, Holodisk)>,
+    /// SPEC-018 Revision 7 §5.10: the quest log the log view shows, read
+    /// when its quest was chosen (never saved or hashed).
+    log: Option<QuestLog>,
     /// The pointer seen last; a movement restarts the idle timer.
     pointer: Option<[i32; 2]>,
     /// An archive movie played: the idle timer restarts on return.
@@ -86,6 +92,17 @@ impl PipBoy {
         let (_, holodisk) = self.disk.as_ref().filter(|(ordinal, _)| *ordinal == disk)?;
         Some((holodisk, page))
     }
+    /// The quest log being read and its page.
+    fn logging(&self) -> Option<(&QuestLog, usize, usize)> {
+        let Some(Page::Status(StatusView::Log {
+            key, quest, page, ..
+        })) = self.modal.page
+        else {
+            return None;
+        };
+        let log = self.log.as_ref().filter(|log| log.quest == quest)?;
+        Some((log, key, page))
+    }
 }
 #[cfg(test)]
 impl PipBoy {
@@ -99,6 +116,10 @@ impl PipBoy {
     }
     pub fn saver_running(&self) -> bool {
         self.modal.saver.is_some()
+    }
+    /// The open quest log and its page.
+    pub fn quest_log(&self) -> Option<(&QuestLog, usize)> {
+        self.logging().map(|(log, _, page)| (log, page))
     }
 }
 
@@ -218,6 +239,7 @@ impl MapPreview {
             modal: PipBoyModal::open(self.clock),
             rest: None,
             disk: None,
+            log: None,
             pointer: self.pointer.at,
             movie_played: false,
             raster: None,
@@ -268,6 +290,9 @@ impl MapPreview {
             Some(Page::Status(StatusView::List)) => {
                 counts.locations = self.status_locations().len();
                 counts.disks = self.status_disks().len();
+            }
+            Some(Page::Status(StatusView::Detail(key))) => {
+                counts.quests = self.quest_lines(key).len();
             }
             Some(Page::Automaps(AutomapView::List)) => {
                 counts.areas = self.automap_areas().len();
@@ -360,6 +385,7 @@ impl MapPreview {
                 };
                 self.pipboy_flash(Highlight::Location(row), Deferred::Detail(town));
             }
+            PipBoyOutcome::Quest(line) => self.choose_quest(line),
             PipBoyOutcome::Disk(row) => {
                 let Some((ordinal, _)) = self.status_disks().into_iter().nth(row - 1) else {
                     return;
@@ -408,6 +434,34 @@ impl MapPreview {
             }
             PipBoyOutcome::StopRest => self.finish_rest(RestOutcome::Cancelled),
         }
+    }
+    /// SPEC-018 Revision 7 §5.10: quest line `line` of the location's page
+    /// was chosen. A quest with a log row to show flashes and opens its
+    /// log; any other line does nothing, as before.
+    fn choose_quest(&mut self, line: usize) {
+        let Some(Page::Status(StatusView::Detail(key))) =
+            self.pipboy().and_then(|pipboy| pipboy.modal.page)
+        else {
+            return;
+        };
+        let Some(quest) = self.quest_lines(key).get(line).copied() else {
+            return;
+        };
+        let Some(log) = self.read_quest_log(key, quest) else {
+            return;
+        };
+        for diagnostic in &log.diagnostics {
+            tracing::warn!(%diagnostic, "quest log diagnostic");
+        }
+        let then = Deferred::Log {
+            key,
+            quest,
+            last_page: log.last_page,
+        };
+        if let Some(pipboy) = self.pipboy() {
+            pipboy.log = Some(log);
+        }
+        self.pipboy_flash(Highlight::Quest(quest), then);
     }
     /// Show `highlight` for 200 ms, then do `then`, after `ib1p1xx1`.
     fn pipboy_flash(&mut self, highlight: Highlight, then: Deferred) {
@@ -677,13 +731,17 @@ impl MapPreview {
                 }
             }
             Some(Page::Status(StatusView::Detail(town))) => {
-                let (location, quests) = self.status_detail(*town);
+                let (location, quests) = self.detail_quests(*town);
                 let title = [location, b" ".to_vec(), self.pip_text(msg::STATUS_SUFFIX)].concat();
                 pen.line(&mut image, &title, Align::Normal, 1, pipboy::TEXT, true);
                 let mut line = 3;
-                for (number, text, completed) in quests {
+                for (ordinal, (number, text, completed)) in quests {
                     let entry = [format!("{number}. ").into_bytes(), text].concat();
-                    let color = if completed {
+                    // §5.10: a chosen quest's lines flash yellow.
+                    let color = if ordinal.is_some_and(|quest| highlight == Highlight::Quest(quest))
+                    {
+                        pipboy::SELECTED
+                    } else if completed {
                         pipboy::COMPLETED
                     } else {
                         pipboy::TEXT
@@ -757,6 +815,12 @@ impl MapPreview {
                     false,
                 );
             }
+            Some(Page::Status(StatusView::Log { .. })) => {
+                let Some((log, key, page)) = pipboy.logging() else {
+                    return Ok(image);
+                };
+                self.draw_quest_log(&pen, &mut image, log, key, page);
+            }
             Some(Page::Automaps(view)) => {
                 let title = self.pip_text(msg::AUTOMAPS);
                 pen.line(&mut image, &title, Align::Centered, 0, pipboy::TEXT, true);
@@ -818,6 +882,65 @@ impl MapPreview {
             }
         }
         Ok(image)
+    }
+    /// SPEC-018 Revision 7 §5.10: a quest log page, laid out as a holodisk
+    /// page: on page 0 the location's title as its quest page has it, the
+    /// lines from line 3 one line apart (the quest's own line as the quest
+    /// page draws it, each log row's message after a blank line), the page
+    /// counter when there is more than one page, and BACK and MORE or DONE
+    /// on line 40.
+    fn draw_quest_log(
+        &self,
+        pen: &Pen<'_>,
+        image: &mut IndexedImage,
+        log: &QuestLog,
+        key: usize,
+        page: usize,
+    ) {
+        if page == 0 {
+            let (location, _) = self.status_detail(key);
+            let title = [location, b" ".to_vec(), self.pip_text(msg::STATUS_SUFFIX)].concat();
+            pen.line(image, &title, Align::Normal, 1, pipboy::TEXT, true);
+        }
+        if log.last_page > 0 {
+            let of = self.pip_text(msg::OF);
+            let counter = [
+                format!("{} ", page + 1).into_bytes(),
+                of.clone(),
+                format!(" {}", log.page_count()).into_bytes(),
+            ]
+            .concat();
+            let at = [pipboy::counter_x(pen.width(&of)), pipboy::COUNTER_Y];
+            pen.draw(image, &counter, at, pipboy::TEXT, false);
+        }
+        for (index, record) in log.page(page).iter().enumerate() {
+            let line = pipboy::RECORD_LINE + index as i32;
+            match record {
+                LogLine::Entry(text) => {
+                    let color = if log.completed {
+                        pipboy::COMPLETED
+                    } else {
+                        pipboy::TEXT
+                    };
+                    let at = pen.line(image, text, Align::Normal, line, color, false);
+                    if log.completed {
+                        pen.strike(image, text, at, color);
+                    }
+                }
+                LogLine::Text(text) => {
+                    pen.line(image, text, Align::Normal, line, pipboy::TEXT, false);
+                }
+                LogLine::Blank => {}
+            }
+        }
+        let back = self.pip_text(msg::BACK);
+        pen.line(image, &back, Align::LeftHeader, 40, pipboy::TEXT, false);
+        let next = self.pip_text(if page >= log.last_page {
+            msg::DONE
+        } else {
+            msg::MORE
+        });
+        pen.line(image, &next, Align::RightHeader, 40, pipboy::TEXT, false);
     }
     /// §3.33 the stored raster, each cell 2 pixels wide and 1 tall on a
     /// two-row pitch from (238, 105): walls key 992, scenery key 480, drawn
@@ -948,6 +1071,13 @@ impl MapPreview {
     /// A location's detail: its title and its visible quests as (number,
     /// text, completed).
     pub(super) fn status_detail(&self, key: usize) -> (Vec<u8>, Vec<QuestRow>) {
+        let (title, quests) = self.detail_quests(key);
+        (title, quests.into_iter().map(|(_, row)| row).collect())
+    }
+    /// [`Self::status_detail`] with each quest's `quests.txt` row: SPEC-018
+    /// §8.7's numbering under Fallout 2. Fallout 1's fixed quest table has
+    /// no such rows (`None`), so no log row ever shows there (§5.10).
+    fn detail_quests(&self, key: usize) -> (Vec<u8>, Vec<(Option<usize>, QuestRow)>) {
         let gvars = self.gvars();
         match self.host.world.fallout2.as_deref() {
             Some(state) => {
@@ -961,9 +1091,12 @@ impl MapPreview {
                     .map(|(visible, (ordinal, status))| {
                         let quest = &state.tables.quests[ordinal];
                         (
-                            visible + 1,
-                            self.game_text("quests.msg", quest.description),
-                            status == QuestStatus::Completed,
+                            Some(ordinal),
+                            (
+                                visible + 1,
+                                self.game_text("quests.msg", quest.description),
+                                status == QuestStatus::Completed,
+                            ),
                         )
                     })
                     .collect();
@@ -975,15 +1108,89 @@ impl MapPreview {
                     .into_iter()
                     .map(|quest| {
                         (
-                            quest.number,
-                            self.pip_text(quest.message),
-                            quest.state == QuestState::Completed,
+                            None,
+                            (
+                                quest.number,
+                                self.pip_text(quest.message),
+                                quest.state == QuestState::Completed,
+                            ),
                         )
                     })
                     .collect();
                 (title, rows)
             }
         }
+    }
+    /// SPEC-018 Revision 7 §5.10: the mod layers' `[[quest_log]]` rows.
+    fn quest_log_rows(&self) -> &[vault_formats::mod_manifest::QuestLogRow] {
+        self.host
+            .assets
+            .mod_registry()
+            .map_or(&[], |registry| registry.quest_log.as_slice())
+    }
+    /// The Pip-Boy's word wrapper at width 350 in font 101.
+    fn pipboy_wrap(&self, text: &[u8]) -> Option<Vec<Vec<u8>>> {
+        let font = self.painter().font(vault_core::ui::FONT_SMALL);
+        pipboy::wrap(text, pipboy::WRAP_WIDTH, |code| {
+            font.as_ref().map_or(0, |font| {
+                font.character_width(code)
+                    .map_or(0, |width| (width + font.spacing()) as i32)
+            })
+        })
+    }
+    /// §5.10: the quest of each drawn line of location `key`'s page, in
+    /// drawing order, when a quest there has a log row to show; otherwise
+    /// none, so the page keeps only its Back zone.
+    pub(super) fn quest_lines(&self, key: usize) -> Vec<usize> {
+        let rows = self.quest_log_rows();
+        if rows.is_empty() {
+            return Vec::new();
+        }
+        let gvars = self.gvars();
+        let (_, quests) = self.detail_quests(key);
+        if !quests.iter().any(|(ordinal, _)| {
+            ordinal.is_some_and(|quest| quest_log::selectable(rows, quest, &gvars))
+        }) {
+            return Vec::new();
+        }
+        let mut lines = Vec::new();
+        for (ordinal, (number, text, _)) in quests {
+            let entry = [format!("{number}. ").into_bytes(), text].concat();
+            let count = self.pipboy_wrap(&entry).map_or(0, |lines| lines.len());
+            // Every drawn line gets a zone; Fallout 1's have no quest row.
+            lines.extend(std::iter::repeat_n(ordinal.unwrap_or(usize::MAX), count));
+        }
+        lines
+    }
+    /// §5.10: quest `quest`'s log on location `key`'s page, when it has a
+    /// row to show.
+    pub(super) fn read_quest_log(&self, key: usize, quest: usize) -> Option<QuestLog> {
+        let rows = self.quest_log_rows();
+        let gvars = self.gvars();
+        if !quest_log::selectable(rows, quest, &gvars) {
+            return None;
+        }
+        let (_, quests) = self.detail_quests(key);
+        let (_, (number, text, completed)) = quests
+            .into_iter()
+            .find(|(ordinal, _)| *ordinal == Some(quest))?;
+        let entry = [format!("{number}. ").into_bytes(), text].concat();
+        let lookup = |file: &str, line: i32| {
+            self.host
+                .assets
+                .game_messages(file)
+                .ok()
+                .and_then(|catalog| catalog.get(line).map(|message| message.text.clone()))
+        };
+        Some(quest_log::quest_log(
+            quest,
+            completed,
+            &entry,
+            rows,
+            &gvars,
+            lookup,
+            |text| self.pipboy_wrap(text),
+        ))
     }
     /// The Video Archives' movie indexes.
     pub(super) fn archive_list(&self) -> Vec<usize> {
@@ -1089,3 +1296,7 @@ impl MapPreview {
 #[cfg(test)]
 #[path = "pipboy_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "pipboy_quest_log_tests.rs"]
+mod quest_log_tests;

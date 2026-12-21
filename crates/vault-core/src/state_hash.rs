@@ -41,6 +41,18 @@ pub const WORLD_MAGIC: [u8; 4] = *b"VSH1";
 pub const COMBAT_MAGIC: [u8; 4] = *b"VCH1";
 /// SPEC-021 Revision 8 §2.9: the tag of the optional sleepers part.
 pub const SLEEP_TAG: [u8; 4] = *b"SLEP";
+/// SPEC-021 Revision 9 §2.10: the tag of the optional markers part.
+pub const MARKER_TAG: [u8; 4] = *b"MARK";
+
+/// SPEC-021 Revision 9 §2.10: one objective marker (SPEC-024a Revision 12
+/// §7.9) as the `MARK` part encodes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct MarkerRecord {
+    pub id: i32,
+    pub map: i32,
+    pub elevation: u32,
+    pub hex: i32,
+}
 
 /// Streaming FNV-1a 64 (SPEC-021 §2.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -196,6 +208,9 @@ pub struct StateSnapshot {
     /// critters (SPEC-024a Revision 11 §7.8); the `SLEP` part is written
     /// only when this is not empty.
     pub sleepers: Vec<Handle>,
+    /// SPEC-021 Revision 9 §2.10: the game's objective markers; the `MARK`
+    /// part is written only when this is not empty.
+    pub markers: Vec<MarkerRecord>,
 }
 
 /// Where encoded bytes go: a buffer, or straight into the hash.
@@ -354,6 +369,22 @@ impl<S: Sink> Encoder<'_, S> {
                 self.handle(handle);
             }
         }
+        // SPEC-021 Revision 9 §2.10: the optional markers part, after the
+        // sleepers part when both are present, and absent (no bytes at all)
+        // when no marker is set.
+        if !snapshot.markers.is_empty() {
+            self.tag(&MARKER_TAG);
+            let mut markers = snapshot.markers.clone();
+            markers.sort_unstable();
+            markers.dedup_by_key(|marker| marker.id);
+            self.count(markers.len());
+            for marker in markers {
+                self.i32(marker.id);
+                self.i32(marker.map);
+                self.u32(marker.elevation);
+                self.i32(marker.hex);
+            }
+        }
     }
     fn combat_stream(&mut self, combat: Option<&CombatRecord>) {
         self.tag(&COMBAT_MAGIC);
@@ -508,8 +539,19 @@ impl WorldState {
                 .map(|(key, _)| Handle::of(key))
                 .collect()
         };
+        let markers = self
+            .markers
+            .iter()
+            .map(|(id, marker)| MarkerRecord {
+                id: *id,
+                map: marker.map,
+                elevation: u32::from(marker.elevation),
+                hex: marker.hex,
+            })
+            .collect();
         StateSnapshot {
             sleepers,
+            markers,
             entities,
             rng: RngRecord::from(self.rng.state()),
             combat: self.combat_record(),

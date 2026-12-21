@@ -115,11 +115,15 @@ pub fn parse_sidecar(text: &str) -> Result<BTreeMap<u32, Distance>, String> {
                 "companion_distance" => "companion_distance",
                 crate::doors::TABLE => crate::doors::TABLE,
                 crate::sleep::TABLE => crate::sleep::TABLE,
+                crate::markers::TABLE => crate::markers::TABLE,
                 _ => return Err(at(format!("unknown table `[{name}]`"))),
             };
             continue;
         }
-        if section == crate::doors::TABLE || section == crate::sleep::TABLE {
+        if section == crate::doors::TABLE
+            || section == crate::sleep::TABLE
+            || section == crate::markers::TABLE
+        {
             continue;
         }
         if section.is_empty() {

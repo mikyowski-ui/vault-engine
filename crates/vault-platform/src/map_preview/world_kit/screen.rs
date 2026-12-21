@@ -408,6 +408,9 @@ impl MapPreview {
                 }
             }
         }
+        // SPEC-024a Revision 12 §7.9 / SPEC-014 R1-rev15: objective markers
+        // over the view's other markers, under the frame.
+        self.draw_objective_markers(&painter, &mut image, view);
         painter.blit(&mut image, FRAME_ART, 0, [0, 0]);
         E::draw_panel(self, &painter, &mut image, world);
         // G-24 / SPEC-014 §3.17: the view greys, then the pause window

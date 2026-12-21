@@ -130,6 +130,7 @@ impl Model {
             mvars: self.mvars.clone(),
             lvars: self.lvars.clone(),
             sleepers: Vec::new(),
+            markers: Vec::new(),
         }
     }
 }

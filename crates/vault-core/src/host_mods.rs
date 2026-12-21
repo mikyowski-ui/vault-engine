@@ -417,6 +417,10 @@ impl<A: WorldAssets> WorldHost<A> {
             crate::sleep::MOD_SET_SLEEPING | crate::sleep::MOD_IS_SLEEPING => {
                 Some(self.mod_sleep_word(row.id, args))
             }
+            // Revision 12: map update, heal injury and markers (§7.9).
+            crate::markers::MOD_REQUEST_MAP_UPDATE..=crate::markers::MOD_MARKER_CLEAR => {
+                Some(self.mod_gap_word(row.id, args))
+            }
             // Revision 7: the reader words.
             0x8320..=0x8322 => self.reader_word(vm, row.id, args),
             _ => None,

@@ -292,8 +292,18 @@ impl MapPreview {
                 }
             }
         }
-        // The area and elevation names, when the map has an index.
+        // SPEC-024a Revision 12 §7.9 / SPEC-014 R1-rev15: the objective
+        // markers of this map and elevation, over the objects.
         let number = world.map.header.map_number;
+        let objective = painter.color(automap::OBJECTIVE);
+        for hex in world.automap_markers(number, elevation) {
+            if let Some(at) = automap::pixel(hex) {
+                for pixel in automap::objective_mark(at) {
+                    paint(&mut image, pixel, objective);
+                }
+            }
+        }
+        // The area and elevation names, when the map has an index.
         if let Ok(map) = u16::try_from(number)
             && let Some((area, level)) = saveload::location_messages(map, u16::from(elevation))
         {

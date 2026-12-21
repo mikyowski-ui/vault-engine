@@ -663,7 +663,12 @@ fn t4_the_load_time_vectors() {
         // Revision 11: the sleeping words.
         (0x830f, false, true, true),
         (0x8310, false, true, true),
-        (0x8311, false, false, false),
+        // Revision 12: map update, heal injury and the markers.
+        (0x8311, false, true, true),
+        (0x8312, false, true, true),
+        (0x8313, false, true, true),
+        (0x8314, false, true, true),
+        (0x8315, false, false, false),
         (0x831f, false, false, false),
         // Revision 7: the reader words.
         (0x8320, false, true, true),
@@ -687,7 +692,7 @@ fn t4_the_load_time_vectors() {
         assert_eq!(row.operands.len().to_string(), cells[2], "{line}");
         assert_eq!(usize::from(row.name == cells[1]), 1, "{line}");
     }
-    assert!(table.row(0x8311).is_none());
+    assert!(table.row(0x8315).is_none());
     assert!(table.row(0x8323).is_none());
 }
 /// N13 and N14: accepted, one diagnostic at setup, and nothing runs.

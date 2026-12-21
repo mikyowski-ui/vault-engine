@@ -2262,3 +2262,61 @@ fn spec024a_rev11_a_save_without_a_sleeper_is_byte_identical() {
     assert_eq!(after.files(), before.files());
     assert_eq!(host.world.state_hash(), hash);
 }
+
+/// SPEC-024a Revision 12 §7.9: the objective markers are saved as the
+/// `[objective_markers]` table of `VAULTENG.TOML`, under any preset, and a
+/// load restores them; a slot without the table loads with none.
+#[test]
+fn spec024a_rev12_markers_survive_a_save_and_a_load() {
+    let dir = corpus();
+    let mut host = host(dir.path());
+    host.load_map("maps/synth.map").unwrap();
+    assert!(host.set_marker(-1, 7, 0, 20100));
+    assert!(host.set_marker(12, 8, 2, 39999));
+    let markers = host.world.markers.clone();
+    let rng = host.world.rng.clone();
+    let mut image = host.slot_image(&SaveInfo::default()).unwrap();
+    let sidecar = image
+        .files()
+        .iter()
+        .find(|(name, _)| name == crate::companion::SIDECAR)
+        .map(|(_, bytes)| String::from_utf8(bytes.clone()).unwrap())
+        .unwrap();
+    assert_eq!(
+        sidecar,
+        "# Vault Engine state (SAVE.DAT is unchanged).\n[objective_markers]\n\
+         \"-1\" = \"7:0:20100\"\n\"12\" = \"8:2:39999\"\n"
+    );
+    let mut loaded = self::host(dir.path());
+    loaded.world.rng = rng;
+    loaded.load_slot(&mut image).unwrap();
+    assert_eq!(loaded.world.markers, markers);
+    assert_eq!(
+        loaded.world.state_snapshot().markers,
+        host.world.state_snapshot().markers
+    );
+    // A slot with no marker clears them.
+    loaded.world.markers.clear();
+    let mut none = loaded.slot_image(&SaveInfo::default()).unwrap();
+    assert!(!none.has_sidecar());
+    host.load_slot(&mut none).unwrap();
+    assert!(host.world.markers.is_empty());
+}
+
+/// SPEC-024a Revision 12 §7.9: a game with no marker (or whose markers
+/// were all cleared) saves and hashes byte for byte as before.
+#[test]
+fn spec024a_rev12_a_save_without_markers_is_byte_identical() {
+    let dir = corpus();
+    let mut host = host(dir.path());
+    host.load_map("maps/synth.map").unwrap();
+    let before = host.slot_image(&SaveInfo::default()).unwrap();
+    let hash = host.world.state_hash();
+    assert!(host.set_marker(1, 7, 0, 5));
+    assert_ne!(host.world.state_hash(), hash);
+    host.world.markers.remove(&1);
+    let after = host.slot_image(&SaveInfo::default()).unwrap();
+    assert!(!after.has_sidecar());
+    assert_eq!(after.files(), before.files());
+    assert_eq!(host.world.state_hash(), hash);
+}

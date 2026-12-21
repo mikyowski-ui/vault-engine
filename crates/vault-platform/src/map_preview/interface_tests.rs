@@ -4234,3 +4234,83 @@ fn characterization_windows_open_without_drawing() {
     assert!(open);
     assert_eq!(run(false), run(true));
 }
+
+/// SPEC-024a Revision 12 §7.9: `mod_critter_heal_injury` on the player's
+/// arms enables the item slot again on the next frame, as `critter_injure`
+/// disabled it: the slot reads the flags as they are.
+#[test]
+fn spec024a_rev12_healing_the_arms_refreshes_the_item_slot() {
+    let dir = corpus();
+    let mut preview = world(dir.path());
+    let player = preview.host.world.player;
+    preview.image().unwrap();
+    preview
+        .host
+        .world
+        .critter_state_mut(player)
+        .unwrap()
+        .results
+        .0 |= effect::CRIPPLED_ARMS | effect::CRIPPLED_LEFT_LEG;
+    assert!(preview.slot_disabled());
+    preview.image().unwrap();
+    // One arm healed: an empty hand is still usable with the other.
+    assert_eq!(
+        preview.host.heal_injury(player, effect::CRIPPLED_LEFT_ARM),
+        effect::CRIPPLED_LEFT_ARM
+    );
+    assert!(!preview.slot_disabled());
+    preview.image().unwrap();
+    assert_eq!(
+        preview.host.heal_injury(player, 0x7c),
+        effect::CRIPPLED_RIGHT_ARM | effect::CRIPPLED_LEFT_LEG
+    );
+    assert_eq!(
+        preview.host.world.critter_state(player).unwrap().results.0 & 0x7c,
+        0
+    );
+}
+
+/// SPEC-024a Revision 12 §7.9 / SPEC-014 R1-rev15: an objective marker on
+/// the loaded map's shown elevation draws its default mark at its hex on
+/// the automap window; one on another elevation does not.
+#[test]
+fn spec024a_rev12_the_automap_shows_an_objective_marker() {
+    use vault_core::ui::automap;
+    let dir = corpus();
+    let mut preview = world(dir.path());
+    preview.tick(16).unwrap();
+    let number = preview.host.world.map.header.map_number;
+    let player = preview.host.world.player;
+    let elevation = preview.host.world.get(player).unwrap().raw.elevation;
+    assert!(preview.step(KeyCode::Tab));
+    let before = preview.image().unwrap();
+    let hex = 100 * 200 + 100;
+    assert!(
+        preview
+            .host
+            .set_marker(7, number, i32::from(elevation), hex)
+    );
+    assert!(
+        preview
+            .host
+            .set_marker(8, number, (i32::from(elevation) + 1) % 3, 50 * 200 + 50)
+    );
+    let image = preview.image().unwrap();
+    let color = automap::OBJECTIVE.resolve(&preview.palette);
+    let [x, y] = automap::pixel(hex).unwrap();
+    let mark = automap::objective_mark([75 + x, y]);
+    assert_eq!(mark.len(), 14);
+    for [x, y] in &mark {
+        assert_eq!(image.pixels()[(y * 640 + x) as usize], color, "{x},{y}");
+    }
+    // Only the one mark changed the window.
+    for (index, (old, new)) in before.pixels().iter().zip(image.pixels()).enumerate() {
+        let at = [(index % 640) as i32, (index / 640) as i32];
+        if old != new {
+            assert!(mark.contains(&at), "{at:?}");
+        }
+    }
+    // Cleared, the window is as before.
+    preview.host.world.markers.clear();
+    assert_eq!(preview.image().unwrap().pixels(), before.pixels());
+}

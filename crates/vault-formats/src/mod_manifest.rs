@@ -116,6 +116,20 @@
 //! skirt_hexes = 12          # optional, 0 to 40 (0 draws no skirt)
 //! ```
 //!
+//! A `[[quest_log]]` row adds a line of text to a quest's log in the
+//! Pip-Boy (SPEC-018 Revision 7, §5.10). It is display data: it does not
+//! make the layer scripted. Rows of every layer add up, lowest layer first,
+//! then in table order:
+//!
+//! ```toml
+//! [[quest_log]]
+//! quest = 2                 # the quests.txt row (SPEC-018 §8.7 numbering)
+//! global = 7                # a campaign variable index
+//! min = 2                   # shown while that variable is at least this
+//! msg = "tc_quests.msg"     # under text/<language>/game/
+//! line = 1200               # the message number
+//! ```
+//!
 //! The file is the same TOML subset as `load_order.toml`: strings, `true`
 //! and `false`, numbers, `#` comments, the `[enhanced]` table and the
 //! array tables. Unknown keys and tables are errors (a misspelt setting
@@ -221,6 +235,7 @@ enum Section {
     TileRemap,
     Reader,
     SeamlessEdge,
+    QuestLog,
 }
 
 /// SPEC-025 §2.1: the side of a map's inside border a seamless edge
@@ -485,6 +500,32 @@ pub struct TileRemapRegistration {
     pub file: String,
 }
 
+/// SPEC-018 Revision 7 §5.10: a `[[quest_log]]` row's `quest` range (a
+/// `quests.txt` row number).
+pub const QUEST_LOG_QUESTS: std::ops::RangeInclusive<u32> = 0..=0xffff;
+/// §5.10: a `[[quest_log]]` row's `global` range (a campaign variable
+/// index; one past the campaign's variables never shows).
+pub const QUEST_LOG_GLOBALS: std::ops::RangeInclusive<u32> = 0..=0x00ff_ffff;
+/// §5.10: a `[[quest_log]]` row's `line` range (a message number).
+pub const QUEST_LOG_LINES: std::ops::RangeInclusive<u32> = 0..=0x7fff_ffff;
+
+/// A `[[quest_log]]` entry (SPEC-018 Revision 7 §5.10): message `line` of
+/// `text/<language>/game/<msg>` is a line of quest `quest`'s log while
+/// campaign variable `global` is at least `min`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct QuestLogRow {
+    /// The `quests.txt` row number, from 0 ([`QUEST_LOG_QUESTS`]).
+    pub quest: u32,
+    /// A campaign variable index ([`QUEST_LOG_GLOBALS`]).
+    pub global: u32,
+    /// Any 32-bit signed integer.
+    pub min: i32,
+    /// A message file name ([`crate::reader::is_message_file`]), as written.
+    pub msg: String,
+    /// The message number ([`QUEST_LOG_LINES`]).
+    pub line: i32,
+}
+
 /// A `[[readers]]` entry: reader `id` is defined by the file `file`
 /// (SPEC-024a Revision 7).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -529,6 +570,8 @@ pub struct ModManifest {
     pub readers: Vec<ReaderRegistration>,
     /// SPEC-025 `[[seamless_edges]]` rows, in manifest order.
     pub seamless_edges: Vec<SeamlessEdge>,
+    /// SPEC-018 Revision 7 `[[quest_log]]` rows, in manifest order.
+    pub quest_log: Vec<QuestLogRow>,
 }
 
 /// The `[enhanced]` table: launch settings, each validated against its
@@ -710,12 +753,16 @@ impl ModManifest {
                             edge_lines.push(line);
                             Section::SeamlessEdge
                         }
+                        "quest_log" => {
+                            manifest.quest_log.push(QuestLogRow::default());
+                            Section::QuestLog
+                        }
                         _ => {
                             return Err(error(format!(
                                 "unknown table `[[{name}]]` (`[[scripts]]`, `[[maps]]`, \
                                  `[[patches]]`, `[[global_scripts]]`, `[[hooks]]`, `[[art]]`, \
-                                 `[[protos]]`, `[[tile_remap]]`, `[[readers]]` or \
-                                 `[[seamless_edges]]`)"
+                                 `[[protos]]`, `[[tile_remap]]`, `[[readers]]`, \
+                                 `[[seamless_edges]]` or `[[quest_log]]`)"
                             )));
                         }
                     };
@@ -1132,6 +1179,46 @@ impl ModManifest {
                         }
                     }
                 }
+                Section::QuestLog => {
+                    let row = manifest.quest_log.last_mut().expect("the entry exists");
+                    match key {
+                        "quest" => row.quest = decimal(value, QUEST_LOG_QUESTS)?,
+                        "global" => row.global = decimal(value, QUEST_LOG_GLOBALS)?,
+                        "min" => {
+                            let expects = format!(
+                                "`min` is a decimal integer from {} to {}",
+                                i32::MIN,
+                                i32::MAX
+                            );
+                            match value {
+                                Value::Number(number)
+                                    if !raw.contains(['.', 'e', 'E'])
+                                        && number.fract() == 0.0
+                                        && (f64::from(i32::MIN)..=f64::from(i32::MAX))
+                                            .contains(&number) =>
+                                {
+                                    row.min = number as i32;
+                                }
+                                _ => return Err(error(format!("{expects}, not {raw}"))),
+                            }
+                        }
+                        "msg" => {
+                            let msg = string(value)?;
+                            if !crate::reader::is_message_file(&msg) {
+                                return Err(error(format!(
+                                    "`msg` is one file name ending .msg, with no folder, not \
+                                     \"{msg}\""
+                                )));
+                            }
+                            row.msg = msg;
+                        }
+                        "line" => {
+                            let line = decimal(value, QUEST_LOG_LINES)?;
+                            row.line = i32::try_from(line).expect("the range fits");
+                        }
+                        _ => return Err(error(format!("unknown key `{key}` in `[[quest_log]]`"))),
+                    }
+                }
                 Section::Top => match key {
                     "name" => {
                         let name = string(value)?;
@@ -1361,6 +1448,7 @@ impl ModManifest {
             Section::Proto => ("protos", &["category", "file", "index"]),
             Section::TileRemap => ("tile_remap", &["map", "file"]),
             Section::Reader => ("readers", &["id", "file"]),
+            Section::QuestLog => ("quest_log", &["quest", "global", "min", "msg", "line"]),
             Section::SeamlessEdge => (
                 "seamless_edges",
                 &[
@@ -1562,6 +1650,15 @@ impl ModManifest {
                 }
             }
         }
+        for row in &self.quest_log {
+            text += "\n[[quest_log]]\n";
+            text += &format!(
+                "quest = {}\nglobal = {}\nmin = {}\n",
+                row.quest, row.global, row.min
+            );
+            text += &quote("msg", &row.msg)?;
+            text += &format!("line = {}\n", row.line);
+        }
         // What is written must read back.
         Self::parse(&text).map_err(|error| bad(error.message))?;
         Ok(text)
@@ -1627,6 +1724,7 @@ impl ModManifest {
             || !self.tile_remaps.is_empty()
             || !self.readers.is_empty()
             || !self.seamless_edges.is_empty()
+            || !self.quest_log.is_empty()
         {
             text += "\nIt registers, without replacing scripts.lst or whole tables:\n";
             for script in &self.scripts {
@@ -1673,6 +1771,12 @@ impl ModManifest {
                 text += &format!(
                     "  seamless edge: map {} elevation {} {} side to map {} elevation {}\n",
                     edge.from_map, edge.from_elevation, edge.side, edge.to_map, edge.to_elevation
+                );
+            }
+            for row in &self.quest_log {
+                text += &format!(
+                    "  quest {} log line: {} message {} from global {} at {}\n",
+                    row.quest, row.msg, row.line, row.global, row.min
                 );
             }
             if !self.art.is_empty() || !self.protos.is_empty() {
@@ -1726,6 +1830,9 @@ pub struct ModRegistry {
     /// SPEC-025 `[[seamless_edges]]` rows by (map, elevation, side): the
     /// highest layer's row for each.
     pub seamless_edges: BTreeMap<(u32, u8, EdgeSide), SeamlessEdge>,
+    /// SPEC-018 Revision 7 `[[quest_log]]` rows: every layer's, lowest
+    /// layer first, each layer's in table order. Rows never conflict.
+    pub quest_log: Vec<QuestLogRow>,
 }
 
 impl ModRegistry {
@@ -1820,6 +1927,9 @@ impl ModRegistry {
             for edge in &manifest.seamless_edges {
                 registry.seamless_edges.insert(edge.key(), *edge);
             }
+            registry
+                .quest_log
+                .extend(manifest.quest_log.iter().cloned());
         }
         Ok(registry)
     }
@@ -1882,6 +1992,14 @@ impl ModRegistry {
             && self.tile_remaps.is_empty()
             && self.readers.is_empty()
             && self.seamless_edges.is_empty()
+            && self.quest_log.is_empty()
+    }
+    /// SPEC-018 Revision 7 §5.10: the `[[quest_log]]` rows of quest
+    /// `quest`, in registry order.
+    pub fn quest_log_rows(&self, quest: usize) -> impl Iterator<Item = &QuestLogRow> {
+        self.quest_log
+            .iter()
+            .filter(move |row| usize::try_from(row.quest).is_ok_and(|row| row == quest))
     }
     /// Revision 7: the `[[readers]]` row of `id`, compared as exact bytes.
     pub fn reader(&self, id: &str) -> Option<&ReaderRegistration> {
@@ -3453,5 +3571,169 @@ mod registration_tests {
         }
         let empty = ModRegistry::build([&scripted]).unwrap();
         assert!(empty.seamless_edges.is_empty());
+    }
+
+    /// SPEC-018 Revision 7 vector 8.7.1: one `[[quest_log]]` row.
+    const QUEST_ROW: &str = "quest = 2\nglobal = 7\nmin = -3\nmsg = \"TC_Log.msg\"\nline = 1200\n";
+
+    #[test]
+    fn spec018_quest_log_rows_parse_in_order_and_write_back() {
+        let text = format!(
+            "name = \"q\"\n[[quest_log]]\n{QUEST_ROW}\n[[quest_log]] # second\n\
+             quest = 0\nglobal = 0\nmin = 2147483647\nmsg = 'b.msg'\nline = 0\n"
+        );
+        let manifest = ModManifest::parse(&text).unwrap();
+        assert_eq!(
+            manifest.quest_log,
+            [
+                QuestLogRow {
+                    quest: 2,
+                    global: 7,
+                    min: -3,
+                    msg: "TC_Log.msg".into(),
+                    line: 1200,
+                },
+                QuestLogRow {
+                    quest: 0,
+                    global: 0,
+                    min: i32::MAX,
+                    msg: "b.msg".into(),
+                    line: 0,
+                },
+            ]
+        );
+        // Display data: no `id` or `api` needed, and not scripted.
+        assert!(!manifest.scripted());
+        let written = manifest.to_toml().unwrap();
+        assert_eq!(ModManifest::parse(&written).unwrap(), manifest);
+        assert!(
+            manifest
+                .readme(&[])
+                .contains("quest 2 log line: TC_Log.msg message 1200 from global 7 at -3")
+        );
+        let registry = ModRegistry::build([&manifest]).unwrap();
+        assert!(!registry.is_empty());
+        assert_eq!(registry.quest_log, manifest.quest_log);
+        assert_eq!(registry.quest_log_rows(2).count(), 1);
+        assert_eq!(registry.quest_log_rows(1).count(), 0);
+    }
+
+    #[test]
+    fn spec018_quest_log_refuses_malformed_rows_naming_the_line() {
+        let row = |body: String| format!("name = \"a\"\n[[quest_log]]\n{body}");
+        let replaced = |key: &str, value: &str| {
+            row(QUEST_ROW
+                .lines()
+                .map(|line| {
+                    if line.starts_with(&format!("{key} ")) {
+                        format!("{key} = {value}\n")
+                    } else {
+                        format!("{line}\n")
+                    }
+                })
+                .collect())
+        };
+        let mut cases: Vec<(String, usize, String)> = Vec::new();
+        for key in ["quest", "global", "min", "msg", "line"] {
+            let body = QUEST_ROW
+                .lines()
+                .filter(|line| !line.starts_with(&format!("{key} ")))
+                .map(|line| format!("{line}\n"))
+                .collect();
+            cases.push((row(body), 2, format!("`[[quest_log]]` needs `{key}`")));
+        }
+        for (key, value, message) in [
+            ("quest", "-1", "`quest` is a whole number from 0 to 65535"),
+            (
+                "quest",
+                "65536",
+                "`quest` is a whole number from 0 to 65535",
+            ),
+            ("quest", "1.5", "`quest` is a decimal integer"),
+            ("quest", "\"2\"", "`quest` is a whole number"),
+            (
+                "global",
+                "16777216",
+                "`global` is a whole number from 0 to 16777215",
+            ),
+            (
+                "min",
+                "2147483648",
+                "`min` is a decimal integer from -2147483648",
+            ),
+            ("min", "1e2", "`min` is a decimal integer"),
+            ("min", "true", "`min` is a decimal integer"),
+            (
+                "msg",
+                "\"text/a.msg\"",
+                "`msg` is one file name ending .msg",
+            ),
+            ("msg", "\"a.txt\"", "`msg` is one file name ending .msg"),
+            ("msg", "3", "`msg` expects a string"),
+            (
+                "line",
+                "-1",
+                "`line` is a whole number from 0 to 2147483647",
+            ),
+        ] {
+            let line = 3 + QUEST_ROW
+                .lines()
+                .position(|line| line.starts_with(&format!("{key} ")))
+                .unwrap();
+            cases.push((replaced(key, value), line, message.into()));
+        }
+        cases.push((
+            row(format!("{QUEST_ROW}text = \"x\"\n")),
+            8,
+            "unknown key `text` in `[[quest_log]]`".into(),
+        ));
+        cases.push((
+            row(format!("{QUEST_ROW}quest = 3\n")),
+            8,
+            "duplicate key `quest`".into(),
+        ));
+        for (text, line, message) in cases {
+            let error = ModManifest::parse(&text).unwrap_err();
+            assert_eq!(error.line, line, "{text}: {error}");
+            assert!(error.message.contains(&message), "{text}: {error}");
+        }
+    }
+
+    #[test]
+    fn spec018_quest_log_rows_of_several_mods_add_lowest_layer_first() {
+        let low = ModManifest::parse(&format!(
+            "name = \"low\"\n[[quest_log]]\n{QUEST_ROW}[[quest_log]]\nquest = 1\nglobal = 1\n\
+             min = 1\nmsg = \"l.msg\"\nline = 5\n"
+        ))
+        .unwrap();
+        let high =
+            ModManifest::parse(&format!("name = \"high\"\n[[quest_log]]\n{QUEST_ROW}")).unwrap();
+        // Identical rows of two mods do not conflict: both stay.
+        let registry = ModRegistry::build([&low, &high]).unwrap();
+        let mut expected = low.quest_log.clone();
+        expected.extend(high.quest_log.iter().cloned());
+        assert_eq!(registry.quest_log, expected);
+        let rows: Vec<_> = registry.quest_log_rows(2).collect();
+        assert_eq!(rows, [&low.quest_log[0], &high.quest_log[0]]);
+        let swapped = ModRegistry::build([&high, &low]).unwrap();
+        assert_eq!(swapped.quest_log[0], high.quest_log[0]);
+        assert_eq!(swapped.quest_log[1], low.quest_log[0]);
+    }
+
+    /// §5.10: a manifest without `[[quest_log]]` reads and writes back as
+    /// before the table existed.
+    #[test]
+    fn spec018_manifests_without_quest_log_keep_their_bytes() {
+        let manifest = ModManifest::parse(ROWS).unwrap();
+        assert!(manifest.quest_log.is_empty());
+        let text = manifest.to_toml().unwrap();
+        assert!(!text.contains("quest_log"), "{text}");
+        assert!(!manifest.readme(&[]).contains("log line"));
+        assert!(
+            ModRegistry::build([&manifest])
+                .unwrap()
+                .quest_log
+                .is_empty()
+        );
     }
 }

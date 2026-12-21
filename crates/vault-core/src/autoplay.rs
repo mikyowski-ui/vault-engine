@@ -2675,12 +2675,13 @@ fn attack_mode<A: WorldAssets>(host: &WorldHost<A>) -> (u8, Option<ObjectRef>) {
         .map_or((hit_mode::PUNCH, None), |item| (mode, Some(item)))
 }
 
-/// Whether `critter` is hostile to the player (SPEC-021 §3.13, Revision 6):
-/// a living critter off the player's team whose opponent is on the player's
-/// team (it goes for the player or a teammate), or one on a team where an
-/// active combatant does. This is the combat AI's own reading turned round:
-/// a critter there fights whoever fights it or its team. A critter whose
-/// team cannot be read is never hostile (the brief's safe rule).
+/// Whether `critter` is hostile to the player (SPEC-021 §3.13, Revisions 6
+/// and 9): a living critter off the player's team whose opponent is on the
+/// player's team (it goes for the player or a teammate), or one on a team
+/// where another living active combatant goes for the player in person. The
+/// team clause reads the player only, so an ally's stray shot makes the one
+/// critter it hit hostile when it fights back, not its whole team. A
+/// critter whose team cannot be read is never hostile (the safe rule).
 pub fn hostile_to_player(world: &WorldState, critter: ObjectRef) -> bool {
     let player = world.player;
     let team = |critter: ObjectRef| world.critter_state(critter).map(|state| state.team);
@@ -2697,6 +2698,11 @@ pub fn hostile_to_player(world: &WorldState, critter: ObjectRef) -> bool {
             .filter(|opponent| *opponent != 0)
             .is_some_and(|opponent| team(opponent) == Some(ours))
     };
+    let goes_for_the_player = |critter: ObjectRef| {
+        world
+            .get(critter)
+            .is_some_and(|object| object.opponent == player)
+    };
     let combat = &world.combat_state;
     goes_for_us(critter)
         || combat
@@ -2708,7 +2714,7 @@ pub fn hostile_to_player(world: &WorldState, critter: ObjectRef) -> bool {
                 other != critter
                     && !world.is_dead(other)
                     && team(other) == Some(theirs)
-                    && goes_for_us(other)
+                    && goes_for_the_player(other)
             })
 }
 

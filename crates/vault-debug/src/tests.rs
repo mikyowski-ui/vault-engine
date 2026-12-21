@@ -1103,6 +1103,10 @@ fn spec024a_mod_words_decode_with_their_names() {
         (0x830e, "mod_add_karma"),
         (0x830f, "mod_set_sleeping"),
         (0x8310, "mod_is_sleeping"),
+        (0x8311, "mod_request_map_update"),
+        (0x8312, "mod_critter_heal_injury"),
+        (0x8313, "mod_marker_set"),
+        (0x8314, "mod_marker_clear"),
         (0x8320, "mod_reader_open"),
         (0x8321, "mod_reader_last"),
         (0x8322, "mod_reader_exists"),
@@ -1115,7 +1119,7 @@ fn spec024a_mod_words_decode_with_their_names() {
         assert_eq!(instruction.mnemonic(), name);
         assert_eq!(instruction.text(), format!("{name} {word:#06x}"));
     }
-    for word in [0x82ff, 0x8311, 0x831f, 0x8323] {
+    for word in [0x82ff, 0x8315, 0x831f, 0x8323] {
         assert_eq!(classify_in(&words, word), None, "{word:#06x}");
         assert_eq!(
             decode_in(&op(word), 0, &words),
@@ -1128,7 +1132,7 @@ fn spec024a_mod_words_decode_with_their_names() {
     // A word in no catalog keeps its old rendering.
     let bogus = Instruction {
         address: 0,
-        word: 0x8311,
+        word: 0x8315,
         immediate: None,
         mode: None,
     };
@@ -1254,7 +1258,7 @@ fn the_session_decides_what_a_word_means() {
     assert_eq!(mnemonic_with(sfall, 0xc001), "push.int");
 }
 
-/// SPEC-024a §7.1: `0x8300`-`0x8310` under manifest scripting, in either
+/// SPEC-024a §7.1: `0x8300`-`0x8314` under manifest scripting, in either
 /// profile and with or without sfall mode, and the rest of the range never.
 #[test]
 fn mod_words_follow_manifest_scripting_in_every_mode() {
@@ -1276,7 +1280,9 @@ fn mod_words_follow_manifest_scripting_in_every_mode() {
             assert_eq!(karma.text(), "mod_add_karma 0x830e");
             let sleeping = decode_with(&op(0x8310), 0, mode).unwrap();
             assert_eq!(sleeping.text(), "mod_is_sleeping 0x8310");
-            for word in [0x8311, 0x831f, 0x8323, 0x83ff] {
+            let marker = decode_with(&op(0x8313), 0, mode).unwrap();
+            assert_eq!(marker.text(), "mod_marker_set 0x8313");
+            for word in [0x8315, 0x831f, 0x8323, 0x83ff] {
                 assert_eq!(classify_with(mode, word), None, "{word:#06x}");
             }
         }

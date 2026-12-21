@@ -58,6 +58,7 @@ mod host_travel;
 pub mod items;
 pub mod library;
 pub mod loot;
+pub mod markers;
 pub mod mod_export;
 pub mod motion;
 pub mod movie;
@@ -179,6 +180,8 @@ mod lighting_tests;
 mod locals_reload_tests;
 #[cfg(test)]
 mod manifest_dialogue_tests;
+#[cfg(test)]
+mod markers_tests;
 #[cfg(test)]
 mod mod_script_tests;
 #[cfg(test)]

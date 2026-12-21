@@ -296,6 +296,7 @@ mod modal {
             areas: 3,
             entries: 2,
             archives: 2,
+            quests: 0,
         }
     }
     /// A press and release at one point.
@@ -446,6 +447,108 @@ mod modal {
         assert_eq!(pipboy.page, Some(Page::Status(StatusView::List)));
         // Page keys outside a holodisk do nothing.
         assert_eq!(pipboy.key(PipBoyKey::PageUp, 6000), PipBoyOutcome::None);
+    }
+
+    /// SPEC-018 Revision 7 §5.10: a location's page has quest-line zones
+    /// only when a quest there has a log; a chosen line opens the log,
+    /// which pages as a holodisk does and goes back to the location.
+    #[test]
+    fn spec018_quest_lines_open_their_log() {
+        let mut pipboy = PipBoyModal::open(0);
+        pipboy.page = Some(Page::Status(StatusView::Detail(4)));
+        // Without a log the page keeps its Back zone only.
+        assert_eq!(pipboy.zone_layout(&counts()), (0, 0, true));
+        assert_eq!(pipboy.layout(&counts()).len(), 6);
+        assert_eq!(click(&mut pipboy, [300, 77], 0), PipBoyOutcome::None);
+        assert_eq!(pipboy.page, Some(Page::Status(StatusView::Detail(4))));
+        // Three quest lines from line 3 (y = 76), every other line; at
+        // most 17 zones (lines 3 to 35).
+        let logged = PageCounts {
+            quests: 3,
+            ..counts()
+        };
+        assert_eq!(pipboy.zone_layout(&logged), (QUEST_LINE, 3, true));
+        let layout = pipboy.layout(&logged);
+        assert_eq!(layout.len(), 9);
+        assert_eq!(
+            layout.rect(PipBoyControl::Zone(Zone::Row(2))),
+            Some(Rect::new(254, 76, 350, 10))
+        );
+        assert_eq!(
+            layout.rect(PipBoyControl::Zone(Zone::Row(4))),
+            Some(Rect::new(254, 116, 350, 10))
+        );
+        let many = PageCounts {
+            quests: 30,
+            ..counts()
+        };
+        assert_eq!(zones(QUEST_LINE, many.quests).len(), 17);
+        let quest = |pipboy: &mut PipBoyModal, point: [i32; 2]| {
+            pipboy.press(point, &logged, 0);
+            pipboy.release(Some(point), &logged, 0)
+        };
+        assert_eq!(quest(&mut pipboy, [300, 77]), PipBoyOutcome::Quest(0));
+        assert_eq!(quest(&mut pipboy, [300, 117]), PipBoyOutcome::Quest(2));
+        assert_eq!(quest(&mut pipboy, [300, 87]), PipBoyOutcome::None);
+        assert_eq!(quest(&mut pipboy, [300, 137]), PipBoyOutcome::None);
+        assert_eq!(
+            pipboy.flash(
+                1000,
+                Highlight::Quest(9),
+                Deferred::Log {
+                    key: 4,
+                    quest: 9,
+                    last_page: 1,
+                },
+            ),
+            PipBoyOutcome::Flashing
+        );
+        assert!(pipboy.tick(1200));
+        let log = |page| {
+            Some(Page::Status(StatusView::Log {
+                key: 4,
+                quest: 9,
+                page,
+                last_page: 1,
+            }))
+        };
+        assert_eq!(pipboy.page, log(0));
+        // The log's Back zone and keys: MORE, then DONE back to the page.
+        assert_eq!(pipboy.zone_layout(&logged), (0, 0, true));
+        assert_eq!(
+            pipboy.key(PipBoyKey::PageDown, 2000),
+            PipBoyOutcome::Flashing
+        );
+        pipboy.tick(2200);
+        assert_eq!(pipboy.page, log(1));
+        assert_eq!(pipboy.key(PipBoyKey::PageDown, 3000), PipBoyOutcome::None);
+        assert_eq!(pipboy.key(PipBoyKey::PageUp, 3000), PipBoyOutcome::Flashing);
+        pipboy.tick(3200);
+        assert_eq!(pipboy.page, log(0));
+        // BACK on the first page returns to the location's quests.
+        assert_eq!(
+            click(&mut pipboy, [300, 450], 4000),
+            PipBoyOutcome::Flashing
+        );
+        pipboy.tick(4200);
+        assert_eq!(pipboy.page, Some(Page::Status(StatusView::Detail(4))));
+        // DONE on the last page does too.
+        pipboy.flash(
+            5000,
+            Highlight::None,
+            Deferred::Log {
+                key: 4,
+                quest: 9,
+                last_page: 0,
+            },
+        );
+        pipboy.tick(5200);
+        assert_eq!(
+            click(&mut pipboy, [470, 450], 6000),
+            PipBoyOutcome::Flashing
+        );
+        pipboy.tick(6200);
+        assert_eq!(pipboy.page, Some(Page::Status(StatusView::Detail(4))));
     }
 
     #[test]

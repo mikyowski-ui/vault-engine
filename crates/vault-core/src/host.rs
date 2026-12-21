@@ -138,6 +138,9 @@ pub struct WorldHost<A: WorldAssets = Box<dyn WorldAssets>> {
     /// and never reset by a map change, a game load or a new game (a shell
     /// that builds a new host for a new game carries it over).
     pub critter_cycle: usize,
+    /// SPEC-024a Revision 12 §7.9: a `mod_request_map_update` broadcast
+    /// waits for the start of the next frame.
+    pub(crate) map_update_requested: bool,
     /// SPEC-018 §7: a Fallout 2 load's restored state, installed by the
     /// reset that precedes its map load.
     pub(crate) install_fallout2: Option<Box<crate::fallout2::Fallout2World>>,
@@ -422,6 +425,7 @@ impl<A: WorldAssets> WorldHost<A> {
             countdown_movie: false,
             fidget: None,
             critter_cycle: 0,
+            map_update_requested: false,
             install_fallout2: None,
             install_sfall: None,
             unnamed_words: BTreeSet::new(),
@@ -782,6 +786,10 @@ impl<A: WorldAssets> WorldHost<A> {
         self.record_trace(WorldTrace::LoadStep(1));
         self.leave_map()?;
         self.teardown_map()?;
+        // SPEC-024a Revision 12 §7.9: a pending requested broadcast (one
+        // made on leaving included) belongs to the map being left; the new
+        // map's step 9 runs its own.
+        self.map_update_requested = false;
         // SPEC-008 §3.10 / SPEC-013 §3.22: loading first starts the
         // background track `wind2`, looping, until the city music starts.
         self.request_music(crate::worldmap::LOADING_MUSIC);
@@ -1752,6 +1760,10 @@ impl<A: WorldAssets> WorldHost<A> {
         for message in self.assets.take_diagnostics() {
             self.world.diagnostic(message);
         }
+        // SPEC-024a Revision 12 §7.9: a `mod_request_map_update` made since
+        // the last frame's start runs its one broadcast before this frame's
+        // scripts.
+        self.serve_map_update_request()?;
         // SPEC-006 §3.7: one background pass per call. The tasks run
         // newest-registered-first: the idle-fidget step, object animation,
         // then the script task.

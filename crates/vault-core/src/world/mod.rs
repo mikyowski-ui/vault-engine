@@ -588,6 +588,9 @@ pub struct WorldState {
     /// SPEC-024a Revision 11 §7.8: the sleeping critters of this game, by
     /// stable key ([`crate::sleep`]); empty unless a mod puts one to sleep.
     pub sleepers: crate::sleep::Sleepers,
+    /// SPEC-024a Revision 12 §7.9: the objective markers of this game, by
+    /// id ([`crate::markers`]); empty unless a mod sets one.
+    pub markers: crate::markers::Markers,
     /// SPEC-014 §3.27 the in-world cursor is in crosshair mode (the
     /// presentation layer keeps it current): enabling target outlines
     /// needs it.
@@ -733,6 +736,7 @@ impl WorldState {
             companion_distance: BTreeMap::new(),
             enhanced: Default::default(),
             sleepers: Default::default(),
+            markers: Default::default(),
             crosshair: false,
             default_player_art: 0,
             visited: vec![0; crate::persistence::VISITED_BYTES],
