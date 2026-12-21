@@ -326,6 +326,22 @@ owner on 2026-12-20 after the measurements. Its tests use synthetic fixtures onl
 | SPEC-021 | 9 | Section 2.10: the markers part of the state hash | D-71 to D-73 |
 | SPEC-021 | 10 | Section 3.13: instant playback during `fight`, a stricter `won`, the team clause reading the player only | D-74 to D-76 |
 
+Engine Wave 2B-8, of 2026-12-21, was built from the owner's brief "chained Ogg
+clips and MP3 music in mods" (owner decision of 2026-12-21: the converter stays
+copy-only for audio). The brief was checked before use: it holds no source path, no
+40-character hash and no code listing. The MP3 decoder in `vault-formats` was written
+by hand from the public descriptions of ISO/IEC 11172-3 and 13818-3, and chained Ogg
+from RFC 3533; no existing decoder's source was read and no dependency was added. The
+MP3 fixtures are synthetic tones computed for this project and encoded with a stock
+encoder (`tests/fixtures/sound/mp3/`, with the parameters and the command in
+`tests/fixtures/sound/mp3.rs`); a stock decoder was run on them as a black box, for
+its output only. The chained-Ogg vectors are the existing Vorbis fixtures joined byte
+for byte.
+
+| Spec | Revision | What it records | Decisions |
+| --- | --- | --- | --- |
+| SPEC-010 | 4 | Section 8: MP3 in mod layers (decoder, lookup beside `.acm` names, safe rules); section 6.14: chained Ogg Vorbis streams | D-39 to D-56 (MP3), D-57 to D-64 (chains) |
+
 **Which text is canonical (owner instruction, 2026-12-01).** Since the Team A/B split
 ended on 2026-11-01, the specs in `specs/approved/` of this repository are the canonical
 ones. A research-vault revision no longer supersedes them by arriving: it replaces a

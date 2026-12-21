@@ -15,11 +15,12 @@
 //! unscaled by master.
 //!
 //! Mod layers may ship Ogg Vorbis files (owner brief
-//! `docs/ogg-audio-streaming.md`): every request looks its `.acm` path up
-//! by `sfx::read_audio`. Effects, speech and narration from Ogg decode whole
-//! to mono and play as any decoded voice; music and looping library sounds
-//! stream from a worker through a 2-second ring (`stream`), on the same
-//! channels, levels and formulas.
+//! `docs/ogg-audio-streaming.md`) and MP3 files (SPEC-010 Revision 4
+//! section 8): every request looks its `.acm` path up by
+//! `sfx::read_audio`. Effects, speech and narration from Ogg or MP3 decode
+//! whole to mono and play as any decoded voice; music and looping library
+//! sounds stream from a worker through a 2-second ring (`stream`), on the
+//! same channels, levels and formulas.
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     sync::{Arc, Mutex, MutexGuard},
@@ -28,6 +29,7 @@ use vault_core::worldmap::MusicSwitch;
 use vault_formats::{
     MAX_ASSET_BYTES, Vfs, acm,
     acm::MIXER_RATE,
+    mp3::Mp3Error,
     sfx::{self, AudioCodec},
     vorbis::OggError,
 };
@@ -747,12 +749,17 @@ impl Default for MusicState {
 }
 
 /// A music track read for a request: an ACM decoded whole, or a layer's
-/// Ogg checked and ready to stream.
+/// Ogg or MP3 checked and ready to stream.
 enum Track {
     Pcm(acm::Decoded),
     Ogg {
         bytes: Vec<u8>,
         probe: stream::Probe,
+    },
+    /// SPEC-010 Revision 4 section 8.8, with its length in source frames.
+    Mp3 {
+        bytes: Vec<u8>,
+        frames: u64,
     },
 }
 impl Track {
@@ -771,6 +778,13 @@ impl Track {
                 Ok(Track::Ogg {
                     bytes: file.bytes,
                     probe,
+                })
+            }
+            AudioCodec::Mp3 => {
+                let frames = stream::probe_mp3(&file.bytes).map_err(|error| error.to_string())?;
+                Ok(Track::Mp3 {
+                    bytes: file.bytes,
+                    frames,
                 })
             }
         }
@@ -828,6 +842,33 @@ impl MusicState {
             2,
             self.paused,
             move |ring| stream::pump_ogg(&bytes, 2, ring, plan, &label),
+        )
+        .map(|(_, worker)| worker);
+    }
+    /// SPEC-010 Revision 4 section 8.8: as [`Self::start_ogg`] for a layer's
+    /// MP3 track; with no loop comments, a looping request repeats the
+    /// whole track.
+    fn start_mp3(
+        &mut self,
+        mixer: &Mutex<Mixer>,
+        path: &str,
+        bytes: Vec<u8>,
+        frames: u64,
+        looping: bool,
+    ) {
+        if frames == 0 {
+            lock(mixer).stop(Channel::Music);
+            return;
+        }
+        let (plan, _) = stream::plan_for(looping, Ok(None));
+        let label = path.to_owned();
+        self.stream = start_stream(
+            mixer,
+            self.level,
+            Channel::Music,
+            2,
+            self.paused,
+            move |ring| stream::pump_mp3(&bytes, 2, ring, plan, &label),
         )
         .map(|(_, worker)| worker);
     }
@@ -920,6 +961,34 @@ impl AudioHandle {
         Ok(
             start_stream(mixer, level, channel, channels, false, move |ring| {
                 stream::pump_ogg(&bytes, channels, ring, plan, &label)
+            })
+            .is_some(),
+        )
+    }
+    /// SPEC-010 Revision 4 section 8.8: as [`Self::play_ogg_stream`] for a
+    /// mod layer's MP3 file; a looping request repeats the whole file.
+    pub fn play_mp3_stream(
+        &self,
+        label: &str,
+        bytes: Vec<u8>,
+        level: i32,
+        channel: Channel,
+        looping: bool,
+    ) -> Result<bool, Mp3Error> {
+        let frames = stream::probe_mp3(&bytes)?;
+        let (plan, _) = stream::plan_for(looping, Ok(None));
+        let Some(mixer) = self.mixer.as_deref() else {
+            return Ok(false);
+        };
+        if frames == 0 {
+            lock(mixer).stop(channel);
+            return Ok(false);
+        }
+        let channels = if channel == Channel::Music { 2 } else { 1 };
+        let label = label.to_owned();
+        Ok(
+            start_stream(mixer, level, channel, channels, false, move |ring| {
+                stream::pump_mp3(&bytes, channels, ring, plan, &label)
             })
             .is_some(),
         )
@@ -1067,6 +1136,9 @@ impl AudioHandle {
                 match decoded {
                     Ok(Track::Ogg { bytes, probe }) => {
                         music.start_ogg(&mixer, &path, bytes, probe, pending.request.looping);
+                    }
+                    Ok(Track::Mp3 { bytes, frames }) => {
+                        music.start_mp3(&mixer, &path, bytes, frames, pending.request.looping);
                     }
                     Ok(Track::Pcm(decoded)) => {
                         // SPEC-010 §3.7: the blocks before a failing one
@@ -1253,6 +1325,8 @@ fn render(mixer: &Mutex<Mixer>, out: &mut [f32], channels: usize, rate: u32) {
 #[cfg(test)]
 pub(crate) use vault_fixtures::sound as sound_fixture;
 
+#[cfg(test)]
+mod mp3_tests;
 #[cfg(test)]
 mod ogg_tests;
 

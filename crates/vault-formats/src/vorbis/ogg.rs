@@ -1,5 +1,8 @@
 //! Ogg pages (RFC 3533) of one logical stream, and the packets laced
-//! across them.
+//! across them. A chain (RFC 3533 section 4: logical streams one after
+//! another) is read one stream at a time: the reader of one stream stops
+//! after its end-of-stream page, and [`Pages::following`] says where the
+//! next one starts.
 use super::OggError;
 
 const CAPTURE: &[u8; 4] = b"OggS";
@@ -83,15 +86,20 @@ pub(super) struct PacketMeta {
 
 pub(super) struct Pages<'a> {
     bytes: &'a [u8],
+    /// The offset of the stream's first page in `bytes`.
+    start: usize,
     pub cursor: Cursor,
 }
 
 impl<'a> Pages<'a> {
-    pub(super) fn new(bytes: &'a [u8]) -> Self {
+    /// The logical stream whose first page is at `start`. Offsets in errors
+    /// are offsets in the whole of `bytes`.
+    pub(super) fn new(bytes: &'a [u8], start: usize) -> Self {
         Self {
             bytes,
+            start,
             cursor: Cursor {
-                next_page: 0,
+                next_page: start,
                 page: 0,
                 loaded: false,
                 segments: 0,
@@ -127,10 +135,13 @@ impl<'a> Pages<'a> {
                         return Err(page_error(cursor.page, "the stream ends inside a packet"));
                     }
                     if !cursor.started {
-                        return Err(page_error(0, "truncated page header"));
+                        return Err(page_error(self.start, "truncated page header"));
                     }
-                    if cursor.next_page < self.bytes.len() {
-                        return Err(self.after_the_end(cursor.next_page));
+                    if cursor.next_page < self.bytes.len() && !self.chained(cursor.next_page) {
+                        return Err(page_error(
+                            cursor.next_page,
+                            "data after the end-of-stream page",
+                        ));
                     }
                     return Ok(None);
                 }
@@ -157,13 +168,22 @@ impl<'a> Pages<'a> {
         }
     }
 
-    /// Bytes follow the page that ended the stream.
-    fn after_the_end(&self, offset: usize) -> OggError {
-        if self.bytes[offset..].starts_with(CAPTURE) {
-            OggError::Unsupported("chained streams")
-        } else {
-            page_error(offset, "data after the end-of-stream page")
-        }
+    /// Whether the bytes at `offset`, after the page that ended the stream,
+    /// begin another page: the capture pattern, or as much of it as the
+    /// input still holds. They are the next stream of a chain, which is read
+    /// (and, when cut short, refused) as a stream of its own.
+    fn chained(&self, offset: usize) -> bool {
+        let rest = &self.bytes[offset..];
+        let seen = rest.len().min(CAPTURE.len());
+        rest[..seen] == CAPTURE[..seen]
+    }
+
+    /// After `next_packet` returned `None`: the offset of the next stream of
+    /// the chain, when bytes follow the end-of-stream page.
+    pub(super) fn following(&self) -> Option<usize> {
+        let cursor = &self.cursor;
+        (cursor.loaded && cursor.flags & LAST != 0 && cursor.next_page < self.bytes.len())
+            .then_some(cursor.next_page)
     }
 
     /// Validates and enters the page at `next_page`. `partial` says a

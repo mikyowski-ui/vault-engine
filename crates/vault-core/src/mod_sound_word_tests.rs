@@ -335,3 +335,63 @@ fn spec024a_rev10_mod_add_karma_refuses_with_nowhere_to_add() {
     assert_eq!(lines.len(), 1);
     assert!(lines[0].starts_with("mod_add_karma"), "{lines:?}");
 }
+
+/// SPEC-010 Revision 4 §8.5: an `.mp3` beside an `.acm` name counts as the
+/// layer's audio for `mod_speak` and for the effect chain of
+/// `mod_play_sfx_at`; a name ending `.mp3` is read as named, from the
+/// layers only.
+#[test]
+fn spec010_rev4_mod_sound_words_find_mp3_files() {
+    let (mut host, abel) = layered(1);
+    let object = abel as i32;
+    for path in [
+        "sound/speech/fnv/radio.mp3",
+        "sound/sfx/fnv/gate.mp3",
+        "sound/sfx/mp3only.mp3",
+    ] {
+        host.assets.layer_audio.insert(path.to_owned());
+    }
+    // A stem backed only by an `.mp3`.
+    let spoken = run(&mut host, &[I(object), S(b"fnv/radio"), W(SPEAK)]);
+    assert_eq!(spoken.ints(), [1]);
+    assert_eq!(
+        sounds(&mut host),
+        [WorldEffect::ObjectSound {
+            path: "sound/speech/fnv/radio.acm".into(),
+            object: abel
+        }]
+    );
+    // Named directly.
+    let named = run(&mut host, &[I(object), S(b"fnv/radio.mp3"), W(SPEAK)]);
+    assert_eq!(named.ints(), [1]);
+    assert_eq!(
+        sounds(&mut host),
+        [WorldEffect::ObjectSound {
+            path: "sound/speech/fnv/radio.mp3".into(),
+            object: abel
+        }]
+    );
+    let gate = run(&mut host, &[I(object), S(b"fnv/gate.mp3"), W(SFX_AT)]);
+    assert_eq!(gate.ints(), [1]);
+    assert_eq!(
+        sounds(&mut host),
+        [WorldEffect::ObjectSound {
+            path: "sound/sfx/fnv/gate.mp3".into(),
+            object: abel
+        }]
+    );
+    // An effect stem whose only file is the layer's `.mp3`.
+    let stem = run(&mut host, &[I(object), S(b"MP3ONLY"), W(SFX_AT)]);
+    assert_eq!(stem.ints(), [1]);
+    assert_eq!(
+        sounds(&mut host),
+        [WorldEffect::ObjectSound {
+            path: "sound/sfx/MP3ONLY.ACM".into(),
+            object: abel
+        }]
+    );
+    // An `.mp3` no layer holds is refused with one diagnostic.
+    let gone = run(&mut host, &[I(object), S(b"gone.mp3"), W(SFX_AT)]);
+    assert_eq!(gone.ints(), [0]);
+    assert_eq!(diagnostics(&mut host).len(), 1);
+}

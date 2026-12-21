@@ -61,6 +61,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "mp3"
+path = "fuzz_targets/mp3.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "mve"
 path = "fuzz_targets/mve.rs"
 test = false

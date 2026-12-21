@@ -13,8 +13,9 @@
 //! good frame, with one diagnostic, and a looping track then stops.
 //!
 //! The Ogg decoder's [`MixerStream`] (mixer-format frames, exactly those of
-//! `decode_to_mixer`) is one [`FrameSource`]; tests drive the same ring,
-//! loop, underrun and stop logic with synthetic sources.
+//! `decode_to_mixer`) is one [`FrameSource`], the MP3 decoder's (SPEC-010
+//! Revision 4 section 8.8) another; tests drive the same ring, loop,
+//! underrun and stop logic with synthetic sources.
 use std::{
     collections::VecDeque,
     sync::atomic::{AtomicBool, AtomicI16, AtomicU64, Ordering},
@@ -22,6 +23,7 @@ use std::{
 };
 use vault_formats::{
     acm::MIXER_RATE,
+    mp3::{self, Mp3Error, Mp3Reader},
     vorbis::{LoopPoints, MixerStream, OggError, VorbisInfo, VorbisReader},
 };
 
@@ -384,6 +386,73 @@ pub(crate) fn pump_ogg(
     let channels = channels.clamp(1, 2);
     match MixerStream::new(bytes, channels as u8) {
         Ok(stream) => pump(&mut OggFrames { stream, channels }, ring, plan, label),
+        Err(error) => {
+            ring.finish();
+            PumpEnd::Failed(error.to_string())
+        }
+    }
+}
+
+/// The MP3 decoder's mixer-format stream as a frame source. Frames it
+/// could not decode play as silence (SPEC-010 section 8.6); the first
+/// time a pass ends having met any, one diagnostic is logged.
+struct Mp3Frames<'a> {
+    stream: mp3::MixerStream<'a>,
+    channels: usize,
+    label: &'a str,
+    reported: bool,
+}
+impl FrameSource for Mp3Frames<'_> {
+    fn channels(&self) -> usize {
+        self.channels
+    }
+    fn read(&mut self, out: &mut [i16]) -> Result<usize, String> {
+        let frames = self.stream.read(out);
+        let skipped = self.stream.reader().skipped();
+        if frames == 0 && skipped > 0 && !self.reported {
+            self.reported = true;
+            tracing::warn!(
+                track = self.label,
+                skipped,
+                "MP3 frames that could not be decoded played as silence"
+            );
+        }
+        Ok(frames * self.channels)
+    }
+    fn seek(&mut self, frame: u64) -> Result<(), String> {
+        self.stream.seek(frame);
+        Ok(())
+    }
+}
+
+/// An MP3 file's check before anything plays (SPEC-010 Revision 4 section
+/// 8.8): its length in source frames. An MP3 carries no loop comments, so
+/// a looping request repeats the whole file, as an Ogg stream without
+/// them does.
+pub(crate) fn probe_mp3(bytes: &[u8]) -> Result<u64, Mp3Error> {
+    Mp3Reader::new(bytes).map(|reader| reader.info().total_frames)
+}
+
+/// The worker body of an MP3 stream: decode `bytes` to `channels`-wide
+/// mixer frames through `plan` into `ring`.
+pub(crate) fn pump_mp3(
+    bytes: &[u8],
+    channels: usize,
+    ring: &Ring,
+    plan: Option<LoopPlan>,
+    label: &str,
+) -> PumpEnd {
+    let channels = channels.clamp(1, 2);
+    match mp3::MixerStream::new(bytes, channels as u8) {
+        Ok(stream) => {
+            let mut source = Mp3Frames {
+                stream,
+                channels,
+                label,
+                reported: false,
+            };
+            pump(&mut source, ring, plan, label)
+        }
         Err(error) => {
             ring.finish();
             PumpEnd::Failed(error.to_string())

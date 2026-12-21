@@ -161,7 +161,8 @@ impl<A: WorldAssets> WorldHost<A> {
     /// [`Self::effect_file`] with the caller's test of whether an attempted
     /// `.ACM` path is present: the desktop also counts a mod layer's
     /// same-stem `.ogg` (owner brief `docs/ogg-audio-streaming.md` section
-    /// 3.1 item 3), which the asset namespace alone cannot tell.
+    /// 3.1 item 3) or `.mp3` (SPEC-010 Revision 4 §8.5), which the asset
+    /// namespace alone cannot tell.
     pub fn effect_file_with(
         &self,
         name: &[u8],
@@ -416,11 +417,11 @@ impl<A: WorldAssets> WorldHost<A> {
     }
     /// §7.5: the effect file for `name`, read as `play_sfx` reads its name:
     /// the §3.9 chain with no owner, each stem present when the data holds
-    /// its `.ACM` or a layer its `.ogg`; a name ending `.ogg` is read as
-    /// named from the layers only.
+    /// its `.ACM` or a layer its `.ogg` or `.mp3`; a name ending `.ogg` or
+    /// (Revision 4 §8.5) `.mp3` is read as named from the layers only.
     fn mod_effect_file(&self, name: &[u8]) -> Result<String, String> {
         sfx::check_mod_name(name).map_err(|error| error.to_string())?;
-        if let Some(path) = sfx::mod_ogg_effect_path(name) {
+        if let Some(path) = sfx::mod_named_effect_path(name) {
             return if self.assets.layer_audio(&path) {
                 Ok(path)
             } else {

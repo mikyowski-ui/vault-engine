@@ -1,6 +1,7 @@
 //! SPEC-010 section 6: the Ogg Vorbis vectors A-D and F of the owner brief,
 //! the hand-built vector G, exact goldens of the engine's own output, seek
-//! and truncation behaviour, the loop comments and the mixer resampler.
+//! and truncation behaviour, the loop comments and the mixer resampler; and
+//! Revision 4's chained streams (the `spec010_rev4_` tests).
 use crate::acm::MAX_SAMPLES;
 use crate::vorbis::{
     LoopPoints, MixerResampler, MixerStream, OggError, VorbisReader, decode_to_mixer,
@@ -514,11 +515,13 @@ fn vorbis_page_structure_refusals() {
         (valid.len() as u64, "data after the end-of-stream page")
     );
 
-    // Two streams end to end are a chain.
+    // Two streams end to end are a chain (Revision 4): they decode one
+    // after the other (see the `spec010_rev4_` tests).
     let chained = [valid.clone(), valid.clone()].concat();
+    let once = decode_to_mixer(&valid, 1).unwrap();
     assert_eq!(
         decode_to_mixer(&chained, 1),
-        Err(OggError::Unsupported("chained streams"))
+        Ok([once.clone(), once].concat())
     );
 
     // A stream that does not begin with a beginning-of-stream page.
@@ -1593,4 +1596,365 @@ fn vorbis_packet_errors_name_the_packet() {
     let samples = decode(&bytes);
     assert_eq!(samples.len(), 96);
     assert!(samples[32..64].iter().any(|&sample| sample != 0));
+}
+
+// --- Revision 4: chained streams ---------------------------------------------
+
+/// Every page of `bytes` given serial `serial`.
+fn with_serial(mut bytes: Vec<u8>, serial: u32) -> Vec<u8> {
+    for page in pages(&bytes) {
+        bytes[page.0 + 14..page.0 + 18].copy_from_slice(&serial.to_le_bytes());
+        reseal(&mut bytes, page);
+    }
+    bytes
+}
+
+/// Reads `bytes` to its end in chunks of `chunk` samples, and every frame
+/// before an error with that error.
+fn read_until_error(bytes: &[u8], chunk: usize) -> (Vec<i16>, Option<OggError>) {
+    let mut reader = VorbisReader::new(bytes).unwrap();
+    let channels = usize::from(reader.info().channels);
+    let mut buffer = vec![0i16; chunk];
+    let mut out = Vec::new();
+    loop {
+        match reader.read(&mut buffer) {
+            Ok(0) => return (out, None),
+            Ok(frames) => out.extend_from_slice(&buffer[..frames * channels]),
+            Err(error) => return (out, Some(error)),
+        }
+    }
+}
+
+/// Checks a chain of `streams` against their separate decodes: the samples
+/// in file order with no gap and no overlap, the total length, reads in
+/// any chunks, the mixer path as one signal, and exact seeks.
+fn assert_chain(streams: &[Vec<u8>]) {
+    let bytes = fixtures::chain(streams);
+    let separate: Vec<Vec<i16>> = streams.iter().map(|stream| decode(stream)).collect();
+    let expected = separate.concat();
+    let first = VorbisReader::new(&streams[0]).unwrap().info().clone();
+    let channels = usize::from(first.channels);
+    let total = (expected.len() / channels) as u64;
+
+    let reader = VorbisReader::new(&bytes).unwrap();
+    assert_eq!(reader.info().total_frames, Some(total));
+    assert_eq!(
+        (reader.info().channels, reader.info().rate),
+        (first.channels, first.rate)
+    );
+    for chunk in [2, 7 * channels, 1000, 100_000] {
+        assert_eq!(
+            read_all(&mut VorbisReader::new(&bytes).unwrap(), chunk).unwrap(),
+            expected,
+            "chunk {chunk}"
+        );
+    }
+
+    // The mixer path resamples the chain as one signal; at the mixer rate
+    // that is the separate mixer decodes end to end.
+    for channels_out in [1u8, 2] {
+        let mixed = decode_to_mixer(&bytes, channels_out).unwrap();
+        assert_eq!(
+            mixed,
+            resample_to_mixer(&expected, first.channels, first.rate, channels_out)
+        );
+        let stream = MixerStream::new(&bytes, channels_out).unwrap();
+        assert_eq!(
+            stream.total_frames(),
+            Some((mixed.len() / usize::from(channels_out)) as u64)
+        );
+        if first.rate == 22050 {
+            let parts: Vec<Vec<i16>> = streams
+                .iter()
+                .map(|stream| decode_to_mixer(stream, channels_out).unwrap())
+                .collect();
+            assert_eq!(mixed, parts.concat());
+        }
+    }
+
+    // Seeks land exactly, across every boundary between streams.
+    let mut reader = VorbisReader::new(&bytes).unwrap();
+    let mut targets = vec![0, 1, total - 1, total, total + 9];
+    let mut boundary = 0;
+    for part in &separate {
+        boundary += (part.len() / channels) as u64;
+        targets.extend([boundary.saturating_sub(1), boundary, boundary + 1]);
+    }
+    targets.extend((0..total).step_by(1009));
+    for frame in targets {
+        reader.seek(frame).unwrap();
+        let rest = read_all(&mut reader, 333 * channels).unwrap();
+        let from = frame.min(total) as usize * channels;
+        assert_eq!(rest, expected[from..], "after seek({frame})");
+    }
+}
+
+#[test]
+fn spec010_rev4_chain_of_two_decodes_to_the_separate_decodes_end_to_end() {
+    let a = fixtures::tone_mono_22050();
+    // A with itself repeats the serial, as a byte-for-byte join of one
+    // clip does; with a new serial it is a chain as RFC 3533 writes one.
+    assert_chain(&[a.clone(), a.clone()]);
+    assert_chain(&[a.clone(), with_serial(a.clone(), 0x1234_5678)]);
+    assert_chain(&[fixtures::speech_tone(), fixtures::click_tone()]);
+    assert_chain(&[fixtures::loop_stream(), a.clone()]);
+    // Another shared format: 44,100 Hz, and stereo.
+    assert_chain(&[fixtures::tone_mono_44100(), fixtures::tone_mono_44100()]);
+    assert_chain(&[fixtures::tone_stereo_left(), fixtures::tone_stereo_left()]);
+    // The separate decodes are the pinned ones.
+    let samples = decode(&fixtures::chain(&[a.clone(), a]));
+    assert_eq!(samples.len(), 4410);
+    assert_eq!(fingerprint(&samples[..2205]), GOLDEN_A);
+    assert_eq!(fingerprint(&samples[2205..]), GOLDEN_A);
+}
+
+#[test]
+fn spec010_rev4_chain_of_three_decodes_the_same_way() {
+    assert_chain(&[
+        fixtures::tone_mono_22050(),
+        fixtures::speech_tone(),
+        fixtures::click_tone(),
+    ]);
+    let a = fixtures::tone_mono_22050();
+    assert_chain(&[a.clone(), a.clone(), a]);
+}
+
+#[test]
+fn spec010_rev4_a_chain_that_changes_format_is_refused() {
+    let refused = Err(OggError::Unsupported("chain changes format"));
+    let a = fixtures::tone_mono_22050();
+    for streams in [
+        // Another sample rate, then another channel count.
+        vec![a.clone(), fixtures::tone_mono_44100()],
+        vec![fixtures::tone_mono_44100(), a.clone()],
+        vec![a.clone(), fixtures::tone_stereo_left()],
+        // The change in the third stream refuses the whole file too.
+        vec![
+            a.clone(),
+            fixtures::speech_tone(),
+            fixtures::tone_mono_44100(),
+        ],
+    ] {
+        let bytes = fixtures::chain(&streams);
+        assert_eq!(VorbisReader::new(&bytes).err(), refused.clone().err());
+        assert_eq!(MixerStream::new(&bytes, 2).err(), refused.clone().err());
+        assert_eq!(decode_to_mixer(&bytes, 1), refused);
+    }
+}
+
+#[test]
+fn spec010_rev4_a_single_stream_is_unchanged() {
+    // The same samples (the pinned goldens) and the same errors.
+    for (bytes, golden) in [
+        (fixtures::tone_mono_22050(), GOLDEN_A),
+        (fixtures::tone_mono_44100(), GOLDEN_B),
+        (fixtures::tone_stereo_left(), GOLDEN_C),
+        (fixtures::loop_stream(), GOLDEN_D),
+        (fixtures::speech_tone(), GOLDEN_SPEECH),
+        (fixtures::click_tone(), GOLDEN_CLICK),
+    ] {
+        assert_eq!(fingerprint(&decode(&bytes)), golden);
+        let mut junk = bytes.clone();
+        junk.extend_from_slice(b"tail");
+        assert_eq!(
+            decode_to_mixer(&junk, 1),
+            Err(OggError::Page {
+                offset: bytes.len() as u64,
+                reason: "data after the end-of-stream page"
+            })
+        );
+    }
+    // A second beginning inside the stream is still multiplexing.
+    let valid = fixtures::loop_stream();
+    let last = pages(&valid)[3];
+    let mut serial = valid.clone();
+    serial[last.0 + 14] ^= 0xFF;
+    serial[last.0 + 5] |= 2;
+    reseal(&mut serial, last);
+    assert_eq!(
+        decode_to_mixer(&serial, 1),
+        Err(OggError::Unsupported("multiplexed or chained streams"))
+    );
+}
+
+#[test]
+fn spec010_rev4_multiplexed_and_unterminated_joins_stay_refused() {
+    let a = fixtures::tone_mono_22050();
+    // The first stream's last page is not flagged last: the next stream's
+    // beginning is inside it, which is multiplexing as before.
+    let mut open = a.clone();
+    let last = *pages(&open).last().unwrap();
+    open[last.0 + 5] &= !4;
+    reseal(&mut open, last);
+    let other = with_serial(a.clone(), 0x0BAD_CAFE);
+    assert_eq!(
+        decode_to_mixer(&fixtures::chain(&[open.clone(), other]), 1),
+        Err(OggError::Unsupported("multiplexed or chained streams"))
+    );
+    // With the same serial it is a second beginning of one stream.
+    let joined = fixtures::chain(&[open, a.clone()]);
+    assert_eq!(
+        decode_to_mixer(&joined, 1),
+        Err(OggError::Page {
+            offset: a.len() as u64,
+            reason: "a second beginning-of-stream page"
+        })
+    );
+    // Bytes between the streams that are not a page stay an error at their
+    // offset, after the first stream has played.
+    let gap = [a.clone(), b"junk".to_vec(), a.clone()].concat();
+    let error = OggError::Page {
+        offset: a.len() as u64,
+        reason: "data after the end-of-stream page",
+    };
+    assert_eq!(decode_to_mixer(&gap, 1), Err(error.clone()));
+    assert_eq!(VorbisReader::new(&gap).unwrap().info().total_frames, None);
+    assert_eq!(read_until_error(&gap, 512), (decode(&a), Some(error)));
+    // A second stream that does not begin with a beginning-of-stream page.
+    let headless = fixtures::chain(&[a.clone(), a[pages(&a)[1].0..].to_vec()]);
+    assert_eq!(
+        read_until_error(&headless, 512),
+        (
+            decode(&a),
+            Some(OggError::Page {
+                offset: a.len() as u64,
+                reason: "the first page is not a beginning-of-stream page"
+            })
+        )
+    );
+    // Unsupported in a later stream refuses the file: three channels.
+    let mut three = a.clone();
+    three[39] = 3;
+    reseal(&mut three, pages(&a)[0]);
+    assert_eq!(
+        decode_to_mixer(&fixtures::chain(&[a.clone(), three]), 1),
+        Err(OggError::Unsupported("more than two channels"))
+    );
+}
+
+#[test]
+fn spec010_rev4_a_truncated_last_stream_plays_what_is_complete() {
+    let a = fixtures::tone_mono_22050();
+    let speech = fixtures::speech_tone();
+    let first = decode(&a);
+    let second = decode(&speech);
+    let bytes = fixtures::chain(&[a.clone(), speech.clone()]);
+    let boundaries: Vec<usize> = pages(&speech)
+        .iter()
+        .map(|&(at, length)| a.len() + at + length)
+        .collect();
+    let headers_end = a.len() + pages(&speech)[2].0;
+    for length in a.len()..=bytes.len() {
+        let cut = &bytes[..length];
+        let (samples, error) = read_until_error(cut, 1000);
+        assert_eq!(samples[..first.len()], first[..], "{length} bytes");
+        let rest = &samples[first.len()..];
+        assert_eq!(rest[..], second[..rest.len()], "{length} bytes");
+        let whole = length == a.len() || length == bytes.len();
+        // Cut at a page boundary past the headers, the second stream simply
+        // ends at the end of the input, as a single stream does.
+        let clean = whole || (length >= headers_end && boundaries.contains(&length));
+        assert_eq!(error.is_none(), clean, "{length} bytes: {error:?}");
+        assert_eq!(decode_to_mixer(cut, 1).is_ok(), clean, "{length} bytes");
+        let total = VorbisReader::new(cut).unwrap().info().total_frames;
+        if clean {
+            assert_eq!(total, Some((samples.len()) as u64), "{length} bytes");
+        } else {
+            assert_eq!(total, None, "{length} bytes");
+        }
+    }
+    // The last page cut by a byte: the first stream, the second up to the
+    // page before (vector D's 22,016 frames), then the page reported at its
+    // offset in the file.
+    let d = fixtures::loop_stream();
+    let bytes = fixtures::chain(&[a.clone(), d.clone()]);
+    let last = *pages(&d).last().unwrap();
+    let (samples, error) = read_until_error(&bytes[..bytes.len() - 1], 4096);
+    assert_eq!(
+        error,
+        Some(OggError::Page {
+            offset: (a.len() + last.0) as u64,
+            reason: "the page body runs past the input"
+        })
+    );
+    assert_eq!(samples, [&first[..], &decode(&d)[..22016]].concat());
+    // The capture pattern cut short is the next stream's truncated header.
+    assert_eq!(
+        read_until_error(&bytes[..a.len() + 3], 64).1,
+        Some(OggError::Page {
+            offset: a.len() as u64,
+            reason: "truncated page header"
+        })
+    );
+}
+
+#[test]
+fn spec010_rev4_damage_in_a_later_stream_plays_up_to_it() {
+    let a = fixtures::tone_mono_22050();
+    let d = fixtures::loop_stream();
+    let mut bytes = fixtures::chain(&[a.clone(), d.clone()]);
+    let last = a.len() + pages(&d)[3].0;
+    bytes[last + 30] ^= 0x40;
+    let mut reader = VorbisReader::new(&bytes).unwrap();
+    assert_eq!(reader.info().total_frames, None);
+    let error = OggError::Page {
+        offset: last as u64,
+        reason: "checksum mismatch",
+    };
+    let (samples, reported) = read_until_error(&bytes, 3000);
+    // A's 2,205 frames and the 22,016 of D's page before the damage.
+    assert_eq!(samples.len(), 2205 + 22016);
+    assert_eq!(samples[..2205], decode(&a)[..]);
+    assert_eq!(samples[2205..], decode(&d)[..22016]);
+    assert_eq!(reported, Some(error.clone()));
+    assert_eq!(decode_to_mixer(&bytes, 1), Err(error.clone()));
+    // A seek before the damage works; one past it reports it.
+    reader.seek(2205 + 100).unwrap();
+    let mut buffer = vec![0i16; 64];
+    assert_eq!(reader.read(&mut buffer), Ok(64));
+    assert_eq!(buffer[..], decode(&d)[100..164]);
+    assert_eq!(reader.seek(2205 + 22030), Err(error));
+}
+
+#[test]
+fn spec010_rev4_loop_comments_come_from_the_first_stream() {
+    let a = fixtures::tone_mono_22050();
+    let d = fixtures::loop_stream();
+    // Vector D first: its LOOPSTART and LOOPLENGTH are positions in the
+    // chain, checked against the chain's length.
+    let d_first = fixtures::chain(&[d.clone(), a.clone()]);
+    let reader = VorbisReader::new(&d_first).unwrap();
+    assert_eq!(reader.info().total_frames, Some(22050 + 2205));
+    assert_eq!(
+        (reader.info().loop_start, reader.info().loop_length),
+        (Some(11025), Some(5512))
+    );
+    assert_eq!(
+        reader.loop_points(),
+        Ok(Some(LoopPoints {
+            start: 11025,
+            end: 16537
+        }))
+    );
+    assert_eq!(reader.comments(), VorbisReader::new(&d).unwrap().comments());
+    // A later stream's comments are not read.
+    let a_first = fixtures::chain(&[a.clone(), d]);
+    let reader = VorbisReader::new(&a_first).unwrap();
+    assert_eq!(reader.loop_points(), Ok(None));
+    assert_eq!(reader.comments(), VorbisReader::new(&a).unwrap().comments());
+}
+
+#[test]
+fn spec010_rev4_speech_length_is_the_whole_chain() {
+    // A narrated line of three clips: speech and lip-sync without a `.lip`
+    // run for the whole decoded length, which is every clip's length.
+    let speech = fixtures::speech_tone();
+    let line = fixtures::chain(&[speech.clone(), speech.clone(), speech]);
+    let reader = VorbisReader::new(&line).unwrap();
+    assert_eq!(reader.info().total_frames, Some(3 * 11025));
+    assert_eq!(
+        MixerStream::new(&line, 1).unwrap().total_frames(),
+        Some(mixer_frames(3 * 11025, 22050))
+    );
+    assert_eq!(decode_to_mixer(&line, 1).unwrap().len(), 3 * 11025);
 }

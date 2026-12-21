@@ -22,6 +22,7 @@ pub mod lst;
 pub mod map;
 pub mod mod_manifest;
 pub mod moviefx;
+pub mod mp3;
 pub mod msg;
 pub mod mve;
 pub mod palette;
@@ -144,6 +145,8 @@ mod filter_tests;
 mod lip_tests;
 #[cfg(test)]
 mod movie_tests;
+#[cfg(test)]
+mod mp3_tests;
 #[cfg(test)]
 mod presentation_tests;
 #[cfg(test)]

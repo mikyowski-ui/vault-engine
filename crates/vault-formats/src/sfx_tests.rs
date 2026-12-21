@@ -534,6 +534,137 @@ mod ogg_lookup {
         assert_eq!(ogg_companion("x.ogg"), None);
         assert_eq!(ogg_companion("acm"), None);
     }
+
+    /// SPEC-010 Revision 4 §8.5: a layer's `.mp3` beside an `.acm` name
+    /// serves music, effect and speech requests, in the request's case.
+    #[test]
+    fn spec010_rev4_layer_mp3_beside_an_acm_name() {
+        let trees: &Trees = &[
+            &[
+                BASE,
+                ("sound/music/track.acm", b"base music"),
+                ("sound/speech/synth/hello.acm", b"base speech"),
+            ],
+            &[
+                ("sound/sfx/a.mp3", b"layer mp3"),
+                ("sound/music/track.mp3", b"music mp3"),
+                ("sound/speech/synth/hello.mp3", b"speech mp3"),
+            ],
+        ];
+        mounts(trees, |style, vfs| {
+            for (request, served_path, bytes) in [
+                ("sound/sfx/a.ACM", "sound/sfx/a.MP3", &b"layer mp3"[..]),
+                (
+                    "sound/music/track.acm",
+                    "sound/music/track.mp3",
+                    b"music mp3",
+                ),
+                (
+                    "SOUND/SPEECH/SYNTH/HELLO.ACM",
+                    "SOUND/SPEECH/SYNTH/HELLO.MP3",
+                    b"speech mp3",
+                ),
+            ] {
+                let (codec, read, layer, path) = served(vfs, request);
+                assert_eq!(
+                    (codec, read, layer.as_deref(), path.as_str()),
+                    (AudioCodec::Mp3, bytes.to_vec(), Some("layer1"), served_path),
+                    "{style} {request}"
+                );
+                assert!(layer_companion(vfs, request), "{style} {request}");
+                assert!(!layer_ogg(vfs, request), "{style} {request}");
+                assert!(layers_hold_audio(vfs, request), "{style} {request}");
+            }
+        });
+    }
+
+    /// §8.5: in one layer the `.acm` wins, then the `.ogg`, then the
+    /// `.mp3`; across layers the highest layer holding any of them serves.
+    #[test]
+    fn spec010_rev4_ogg_wins_over_mp3() {
+        let trees: &Trees = &[
+            &[BASE],
+            &[
+                ("sound/sfx/b.ogg", b"low ogg"),
+                ("sound/sfx/c.acm", b"low acm"),
+            ],
+            &[
+                ("sound/sfx/a.mp3", b"mp3"),
+                ("sound/sfx/a.ogg", b"ogg"),
+                ("sound/sfx/b.mp3", b"high mp3"),
+                ("sound/sfx/c.mp3", b"c mp3"),
+                ("sound/sfx/c.acm", b"c acm"),
+            ],
+        ];
+        mounts(trees, |style, vfs| {
+            for (request, codec, bytes) in [
+                ("sound/sfx/a.acm", AudioCodec::Ogg, &b"ogg"[..]),
+                ("sound/sfx/b.acm", AudioCodec::Mp3, b"high mp3"),
+                ("sound/sfx/c.acm", AudioCodec::Acm, b"c acm"),
+            ] {
+                let (found, read, layer, _) = served(vfs, request);
+                assert_eq!(
+                    (found, read, layer.as_deref()),
+                    (codec, bytes.to_vec(), Some("layer2")),
+                    "{style} {request}"
+                );
+            }
+        });
+    }
+
+    /// §8.5: the base data is never searched for `.mp3`; with no `.ogg`
+    /// or `.mp3` in a layer every request reads what it did; a name ending
+    /// `.mp3` is read as named, from the layers only.
+    #[test]
+    fn spec010_rev4_mp3_lookup_changes_nothing_without_a_layer_mp3() {
+        let trees: &Trees = &[
+            &[BASE, ("sound/sfx/b.mp3", b"base mp3")],
+            &[("sound/sfx/loop.mp3", b"layer")],
+        ];
+        mounts(trees, |style, vfs| {
+            assert_eq!(
+                served(vfs, "sound/sfx/a.acm"),
+                (
+                    AudioCodec::Acm,
+                    b"base acm".to_vec(),
+                    None,
+                    "sound/sfx/a.acm".into()
+                ),
+                "{style}"
+            );
+            assert!(!layer_companion(vfs, "sound/sfx/b.acm"), "{style}");
+            assert!(matches!(
+                read_audio(vfs, "sound/sfx/b.acm", MAX_ASSET_BYTES),
+                Err(VfsError::NotFound(_))
+            ));
+            assert!(matches!(
+                read_audio(vfs, "sound/sfx/b.mp3", MAX_ASSET_BYTES),
+                Err(VfsError::NotFound(_))
+            ));
+            let (codec, bytes, layer, _) = served(vfs, "SOUND\\SFX\\LOOP.MP3");
+            assert_eq!(
+                (codec, bytes, layer.as_deref()),
+                (AudioCodec::Mp3, b"layer".to_vec(), Some("layer1")),
+                "{style}"
+            );
+        });
+    }
+
+    #[test]
+    fn spec010_rev4_mp3_companions_keep_the_extension_case() {
+        assert_eq!(
+            mp3_companion("sound/sfx/A.ACM").as_deref(),
+            Some("sound/sfx/A.MP3")
+        );
+        assert_eq!(
+            mp3_companion("sound/music/x.acm").as_deref(),
+            Some("sound/music/x.mp3")
+        );
+        assert_eq!(mp3_companion("x.mp3"), None);
+        assert_eq!(named_codec("a/b.Mp3"), Some(AudioCodec::Mp3));
+        assert_eq!(named_codec("a/b.OGG"), Some(AudioCodec::Ogg));
+        assert_eq!(named_codec("a/b.acm"), None);
+    }
 }
 
 /// SPEC-010 Revision 3 §7.6 vectors MS-1 to MS-9: mod sound names and the
@@ -565,4 +696,28 @@ fn spec010_rev3_mod_sound_names() {
         Some("sound/sfx/fnv/door.OGG")
     );
     assert_eq!(mod_ogg_effect_path(b"WAE1XXX1"), None);
+}
+
+/// SPEC-010 Revision 4 §8.5: mod sound names ending `.mp3` name the file
+/// itself, as `.ogg` names do.
+#[test]
+fn spec010_rev4_mod_sound_names_ending_mp3() {
+    assert_eq!(
+        mod_speech_path(b"bark-01.mp3").unwrap(),
+        "sound/speech/bark-01.mp3"
+    );
+    assert_eq!(
+        mod_speech_path(b"fnv/Line.MP3").unwrap(),
+        "sound/speech/fnv/Line.MP3"
+    );
+    assert_eq!(
+        mod_named_effect_path(b"fnv/door.MP3").as_deref(),
+        Some("sound/sfx/fnv/door.MP3")
+    );
+    assert_eq!(
+        mod_named_effect_path(b"fnv/door.ogg").as_deref(),
+        Some("sound/sfx/fnv/door.ogg")
+    );
+    assert_eq!(mod_named_effect_path(b"WAE1XXX1"), None);
+    assert_eq!(mod_ogg_effect_path(b"fnv/door.mp3"), None);
 }

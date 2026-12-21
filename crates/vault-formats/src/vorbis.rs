@@ -7,9 +7,11 @@
 //! damaged input: every refusal is an [`OggError`].
 //!
 //! **Accepted.** One logical Vorbis I stream of 1 or 2 channels at 8,000 to
-//! 192,000 Hz, with floor type 1 and residue types 0, 1 and 2. Floor type 0,
-//! which no current encoder writes, is refused as `Unsupported`, as are
-//! chained and multiplexed streams and other codecs.
+//! 192,000 Hz, with floor type 1 and residue types 0, 1 and 2, or a chain of
+//! such streams one after another that all have the first one's channel
+//! count and rate (SPEC-010 Revision 4). Floor type 0, which no current
+//! encoder writes, is refused as `Unsupported`, as are multiplexed streams,
+//! a chain that changes format, and other codecs.
 //!
 //! **Determinism.** One file decodes to the same samples on every target.
 //! The synthesis is `f32` arithmetic done one operation at a time in a fixed
@@ -58,11 +60,12 @@ pub enum OggError {
 pub struct VorbisInfo {
     pub channels: u8,
     pub rate: u32,
-    /// The stream's length, when every page and packet header could be
-    /// walked; `None` when the walk met damage, which `read` then reports
-    /// on reaching it.
+    /// The stream's length (a chain's: the sum of its streams' lengths),
+    /// when every page and packet header could be walked; `None` when the
+    /// walk met damage, which `read` then reports on reaching it.
     pub total_frames: Option<u64>,
-    /// `LOOPSTART`, when the loop comments are valid.
+    /// `LOOPSTART`, when the loop comments are valid. A chain's loop
+    /// comments are the first stream's, read as frames of the whole chain.
     pub loop_start: Option<u64>,
     /// `LOOPLENGTH`, or `LOOPEND - LOOPSTART`, when valid and present.
     pub loop_length: Option<u64>,
@@ -75,85 +78,302 @@ pub struct LoopPoints {
     pub end: u64,
 }
 
-/// A pull decoder over a byte slice.
+/// A pull decoder over a byte slice: one logical stream, or a chain of them
+/// (RFC 3533 section 4) read as one signal.
+///
+/// Every stream of a chain has its own headers, setup, serial, page
+/// sequence and granule positions, and its own start and end trims. Their
+/// frames follow one another with no gap and no overlap: each stream's first
+/// audio packet only primes its own overlap, exactly as when it is read
+/// alone. Every stream must have the first stream's channel count and rate.
 pub struct VorbisReader<'a> {
-    pages: Pages<'a>,
-    /// Where the first audio packet starts.
-    audio: Cursor,
+    bytes: &'a [u8],
+    /// The streams of the chain the walk at open reached, in file order.
+    plans: Vec<LinkPlan>,
+    /// The stream being read: its index in `plans`, and its reader.
+    index: usize,
+    link: Link<'a>,
     info: VorbisInfo,
     comments: Vec<String>,
     looping: Result<Option<LoopPoints>, &'static str>,
-    synth: Synth,
     packet: Vec<u8>,
     /// One packet's frames, and the first sample not yet handed out.
     pending: Vec<i16>,
     taken: usize,
-    /// Frames decoded so far, counted from the first audio packet.
+    failed: Option<OggError>,
+}
+
+/// One stream of a chain as the walk at open found it.
+#[derive(Debug, Clone, Copy)]
+struct LinkPlan {
+    /// The offset of its first page.
+    start: usize,
+    /// The granule position of its decoded frame 0.
+    base: i64,
+    /// Decoded frames it trims from its start.
+    trim: u64,
+    /// The decoded-frame count it ends at, when the walk reached its end.
+    stop: Option<u64>,
+}
+
+impl LinkPlan {
+    /// Its frames after both trims, when the walk reached its end.
+    fn frames(&self) -> Option<u64> {
+        self.stop.map(|stop| stop.saturating_sub(self.trim))
+    }
+}
+
+/// One stream of a chain, open for reading.
+struct Link<'a> {
+    pages: Pages<'a>,
+    /// Where its first audio packet starts.
+    audio: Cursor,
+    synth: Synth,
+    plan: LinkPlan,
+    /// Frames decoded so far, counted from its first audio packet.
     decoded: u64,
     /// Decoded frames before this one are dropped: the stream's own start
     /// trim, plus the target of a seek.
     first: u64,
-    /// The granule position of decoded frame 0.
-    base: i64,
-    /// Decoded frames the stream trims from its start.
-    trim: u64,
-    /// The decoded-frame count the stream ends at, when the walk of its
-    /// packet headers reached the end.
-    stop: Option<u64>,
-    failed: Option<OggError>,
+}
+
+/// The three headers of the stream whose first page is at `start`: its
+/// pages positioned at the first audio packet, its decoder, its comments and
+/// its channel count. With `format`, the channel count and rate the stream
+/// must have (a later stream of a chain), checked before the other headers.
+fn open_headers<'a>(
+    bytes: &'a [u8],
+    start: usize,
+    format: Option<(usize, u32)>,
+    packet: &mut Vec<u8>,
+) -> Result<(Pages<'a>, Synth, Vec<String>, setup::Ident), OggError> {
+    let mut pages = Pages::new(bytes, start);
+    if pages.next_packet(packet, usize::MAX)?.is_none() {
+        return Err(OggError::Header("missing identification header"));
+    }
+    let ident = setup::parse_ident(packet)?;
+    if format.is_some_and(|format| format != (ident.channels, ident.rate)) {
+        return Err(OggError::Unsupported("chain changes format"));
+    }
+    if pages.next_packet(packet, usize::MAX)?.is_none() {
+        return Err(OggError::Header("missing comment header"));
+    }
+    let comments = setup::parse_comments(packet)?;
+    if pages.next_packet(packet, usize::MAX)?.is_none() {
+        return Err(OggError::Header("missing setup header"));
+    }
+    let tables = setup::parse_setup(packet, ident.channels)?;
+    Ok((pages, Synth::new(ident, tables), comments, ident))
+}
+
+/// What the walk at open found about one stream.
+struct Walked<'a> {
+    link: Link<'a>,
+    comments: Vec<String>,
+    ident: setup::Ident,
+    /// The damage the walk met, if any.
+    damage: Option<OggError>,
+    /// Where the next stream of the chain starts, if one follows.
+    following: Option<usize>,
+}
+
+impl<'a> Link<'a> {
+    /// Opens the stream at `start` and walks every packet header once for
+    /// its start trim and length. An `Unsupported` refusal met anywhere
+    /// refuses the stream.
+    fn walk(
+        bytes: &'a [u8],
+        start: usize,
+        format: Option<(usize, u32)>,
+        packet: &mut Vec<u8>,
+    ) -> Result<Walked<'a>, OggError> {
+        let (mut pages, synth, comments, ident) = open_headers(bytes, start, format, packet)?;
+        let audio = pages.cursor;
+        let (base, stop) = measure(&mut pages, &synth, packet);
+        let following = pages.following().filter(|_| stop.is_ok());
+        pages.cursor = audio;
+        let (stop, damage) = match stop {
+            Ok(stop) => (Some(stop), None),
+            Err(error @ OggError::Unsupported(_)) => return Err(error),
+            Err(error) => (None, Some(error)),
+        };
+        let trim = base.min(0).unsigned_abs();
+        let plan = LinkPlan {
+            start,
+            base,
+            trim,
+            stop,
+        };
+        Ok(Walked {
+            link: Link {
+                pages,
+                audio,
+                synth,
+                plan,
+                decoded: 0,
+                first: trim,
+            },
+            comments,
+            ident,
+            damage,
+            following,
+        })
+    }
+
+    /// Reopens a stream the walk at open measured as `plan`, at its first
+    /// audio packet.
+    fn reopen(
+        bytes: &'a [u8],
+        plan: LinkPlan,
+        format: (usize, u32),
+        packet: &mut Vec<u8>,
+    ) -> Result<Self, OggError> {
+        let (pages, synth, _, _) = open_headers(bytes, plan.start, Some(format), packet)?;
+        Ok(Link {
+            audio: pages.cursor,
+            pages,
+            synth,
+            plan,
+            decoded: 0,
+            first: plan.trim,
+        })
+    }
+
+    /// Restarts at the stream's own frame `frame`; exact. A frame at or past
+    /// its end leaves it at its end.
+    ///
+    /// The reader walks the packet headers from the first audio packet to
+    /// the packet that holds the frame, and decodes from the packet before
+    /// it, whose only use is to prime the overlap.
+    fn seek(&mut self, frame: u64, packet: &mut Vec<u8>) -> Result<(), OggError> {
+        self.pages.cursor = self.audio;
+        self.synth.restart();
+        let target = self.plan.trim.saturating_add(frame);
+        self.first = target;
+        self.decoded = 0;
+        // The cursor and frame count before the last audio packet walked.
+        let mut primer = None;
+        let mut previous = None;
+        loop {
+            let before = self.pages.cursor;
+            let Some(meta) = self.pages.next_packet(packet, HEAD_BYTES)? else {
+                // Past the end: stay there.
+                return Ok(());
+            };
+            let Some(size) = self.block_size(packet, &meta)? else {
+                continue;
+            };
+            let after = self.decoded + Synth::advance(previous, size) as u64;
+            if after > target {
+                // Decoding the primer alone yields nothing, and leaves the
+                // count where this packet starts.
+                self.pages.cursor = primer.unwrap_or(before);
+                return Ok(());
+            }
+            primer = Some(before);
+            previous = Some(size);
+            self.decoded = after;
+        }
+    }
+
+    fn block_size(&self, packet: &[u8], meta: &PacketMeta) -> Result<Option<usize>, OggError> {
+        self.synth
+            .block_size(packet)
+            .map_err(|reason| OggError::Packet {
+                packet: meta.index,
+                reason,
+            })
+    }
+
+    /// Decodes packets until one leaves frames in `pending` from `*taken`
+    /// on. `false` at the end of the stream.
+    fn fill(
+        &mut self,
+        packet: &mut Vec<u8>,
+        pending: &mut Vec<i16>,
+        taken: &mut usize,
+        channels: usize,
+    ) -> Result<bool, OggError> {
+        loop {
+            pending.clear();
+            *taken = 0;
+            let Some(meta) = self.pages.next_packet(packet, usize::MAX)? else {
+                return Ok(false);
+            };
+            let frames = self
+                .synth
+                .decode(packet, pending)
+                .map_err(|reason| OggError::Packet {
+                    packet: meta.index,
+                    reason,
+                })? as u64;
+            let start = self.decoded;
+            self.decoded += frames;
+            let stop = self.plan.stop.or_else(|| stream_end(&meta, self.plan.base));
+            let end = stop.map_or(self.decoded, |stop| stop.clamp(start, self.decoded));
+            pending.truncate((end - start) as usize * channels);
+            *taken = (self.first.saturating_sub(start).min(end - start)) as usize * channels;
+            if *taken < pending.len() {
+                return Ok(true);
+            }
+        }
+    }
 }
 
 impl<'a> VorbisReader<'a> {
     pub fn new(bytes: &'a [u8]) -> Result<Self, OggError> {
-        let mut pages = Pages::new(bytes);
         let mut packet = Vec::new();
-        if pages.next_packet(&mut packet, usize::MAX)?.is_none() {
-            return Err(OggError::Header("missing identification header"));
+        let first = Link::walk(bytes, 0, None, &mut packet)?;
+        let format = (first.ident.channels, first.ident.rate);
+        let mut plans = vec![first.link.plan];
+        let mut damaged = first.damage.is_some();
+        let mut following = first.following;
+        // Walk the rest of the chain. Damage in a later stream ends the walk
+        // there, as damage in one stream does; reading reports it on
+        // reaching it. `Unsupported`, a change of format included, refuses
+        // the whole file.
+        while let Some(start) = following.filter(|_| !damaged) {
+            match Link::walk(bytes, start, Some(format), &mut packet) {
+                Ok(walked) => {
+                    plans.push(walked.link.plan);
+                    damaged = walked.damage.is_some();
+                    following = walked.following;
+                }
+                Err(error @ OggError::Unsupported(_)) => return Err(error),
+                Err(_) => {
+                    plans.push(LinkPlan {
+                        start,
+                        base: 0,
+                        trim: 0,
+                        stop: None,
+                    });
+                    damaged = true;
+                }
+            }
         }
-        let ident = setup::parse_ident(&packet)?;
-        if pages.next_packet(&mut packet, usize::MAX)?.is_none() {
-            return Err(OggError::Header("missing comment header"));
-        }
-        let comments = setup::parse_comments(&packet)?;
-        if pages.next_packet(&mut packet, usize::MAX)?.is_none() {
-            return Err(OggError::Header("missing setup header"));
-        }
-        let tables = setup::parse_setup(&packet, ident.channels)?;
-        let synth = Synth::new(ident, tables);
-        let audio = pages.cursor;
-
-        // Walk every packet header once for the start trim and the length.
-        let (base, stop) = measure(&mut pages, &synth, &mut packet);
-        pages.cursor = audio;
-        let stop = match stop {
-            Ok(stop) => Some(stop),
-            Err(error @ OggError::Unsupported(_)) => return Err(error),
-            Err(_) => None,
-        };
-        let trim = base.min(0).unsigned_abs();
-        let total_frames = stop.map(|stop| stop.saturating_sub(trim));
-        let (loop_start, loop_length, looping) = loop_comments(&comments, total_frames, ident.rate);
+        let total_frames = plans.iter().try_fold(0u64, |total, plan| {
+            Some(total.saturating_add(plan.frames()?))
+        });
+        let comments = first.comments;
+        let (loop_start, loop_length, looping) =
+            loop_comments(&comments, total_frames, first.ident.rate);
         Ok(Self {
-            pages,
-            audio,
+            bytes,
+            plans,
+            index: 0,
+            link: first.link,
             info: VorbisInfo {
-                channels: ident.channels as u8,
-                rate: ident.rate,
+                channels: first.ident.channels as u8,
+                rate: first.ident.rate,
                 total_frames,
                 loop_start,
                 loop_length,
             },
             comments,
             looping,
-            synth,
             packet,
             pending: Vec::new(),
             taken: 0,
-            decoded: 0,
-            first: trim,
-            base,
-            trim,
-            stop,
             failed: None,
         })
     }
@@ -162,7 +382,7 @@ impl<'a> VorbisReader<'a> {
         &self.info
     }
 
-    /// The stream's user comments, each `NAME=value`, in stream order.
+    /// The first stream's user comments, each `NAME=value`, in stream order.
     pub fn comments(&self) -> &[String] {
         &self.comments
     }
@@ -211,12 +431,14 @@ impl<'a> VorbisReader<'a> {
         Ok(written / channels)
     }
 
-    /// Restart at source frame `frame`; exact. A frame at or past the end
-    /// leaves the reader at the end.
+    /// Restart at source frame `frame` of the whole chain; exact. A frame at
+    /// or past the end leaves the reader at the end.
     ///
-    /// The reader walks the packet headers from the first audio packet to
-    /// the packet that holds the frame, and decodes from the packet before
-    /// it, whose only use is to prime the overlap.
+    /// The frame is found in the stream that holds it from the lengths the
+    /// walk at open measured; within that stream the reader walks the
+    /// packet headers from its first audio packet to the packet that holds
+    /// the frame, and decodes from the packet before it, whose only use is
+    /// to prime the overlap.
     pub fn seek(&mut self, frame: u64) -> Result<(), OggError> {
         self.failed = None;
         let outcome = self.seek_inner(frame);
@@ -229,71 +451,53 @@ impl<'a> VorbisReader<'a> {
     fn seek_inner(&mut self, frame: u64) -> Result<(), OggError> {
         self.pending.clear();
         self.taken = 0;
-        self.pages.cursor = self.audio;
-        self.synth.restart();
-        let target = self.trim.saturating_add(frame);
-        self.first = target;
-        self.decoded = 0;
-        // The cursor and frame count before the last audio packet walked.
-        let mut primer = None;
-        let mut previous = None;
-        loop {
-            let before = self.pages.cursor;
-            let Some(meta) = self.pages.next_packet(&mut self.packet, HEAD_BYTES)? else {
-                // Past the end: stay there.
-                return Ok(());
-            };
-            let Some(size) = self.block_size(&meta)? else {
-                continue;
-            };
-            let after = self.decoded + Synth::advance(previous, size) as u64;
-            if after > target {
-                // Decoding the primer alone yields nothing, and leaves the
-                // count where this packet starts.
-                self.pages.cursor = primer.unwrap_or(before);
-                return Ok(());
+        let mut rest = frame;
+        let mut index = 0;
+        // Pass over every stream that ends at or before the frame, except
+        // the last one walked, which takes any frame past the end.
+        while index + 1 < self.plans.len() {
+            match self.plans[index].frames() {
+                Some(frames) if rest >= frames => {
+                    rest -= frames;
+                    index += 1;
+                }
+                _ => break,
             }
-            primer = Some(before);
-            previous = Some(size);
-            self.decoded = after;
         }
+        self.enter(index)?;
+        self.link.seek(rest, &mut self.packet)
     }
 
-    fn block_size(&self, meta: &PacketMeta) -> Result<Option<usize>, OggError> {
-        self.synth
-            .block_size(&self.packet)
-            .map_err(|reason| OggError::Packet {
-                packet: meta.index,
-                reason,
-            })
+    /// Makes stream `index` of the chain the one being read, from its first
+    /// audio packet.
+    fn enter(&mut self, index: usize) -> Result<(), OggError> {
+        if index != self.index {
+            let format = (usize::from(self.info.channels), self.info.rate);
+            self.link = Link::reopen(self.bytes, self.plans[index], format, &mut self.packet)?;
+            self.index = index;
+        }
+        Ok(())
     }
 
-    /// Decodes packets until one leaves frames in `pending`. `false` at the
-    /// end of the stream.
+    /// Decodes packets until one leaves frames in `pending`, going on to the
+    /// next stream of the chain at the end of one. `false` at the end of
+    /// the last.
     fn fill(&mut self) -> Result<bool, OggError> {
         let channels = usize::from(self.info.channels);
         loop {
-            self.pending.clear();
-            self.taken = 0;
-            let Some(meta) = self.pages.next_packet(&mut self.packet, usize::MAX)? else {
-                return Ok(false);
-            };
-            let frames = self
-                .synth
-                .decode(&self.packet, &mut self.pending)
-                .map_err(|reason| OggError::Packet {
-                    packet: meta.index,
-                    reason,
-                })? as u64;
-            let start = self.decoded;
-            self.decoded += frames;
-            let stop = self.stop.or_else(|| stream_end(&meta, self.base));
-            let end = stop.map_or(self.decoded, |stop| stop.clamp(start, self.decoded));
-            self.pending.truncate((end - start) as usize * channels);
-            self.taken = (self.first.saturating_sub(start).min(end - start)) as usize * channels;
-            if self.taken < self.pending.len() {
+            let filled = self.link.fill(
+                &mut self.packet,
+                &mut self.pending,
+                &mut self.taken,
+                channels,
+            )?;
+            if filled {
                 return Ok(true);
             }
+            if self.index + 1 >= self.plans.len() {
+                return Ok(false);
+            }
+            self.enter(self.index + 1)?;
         }
     }
 }

@@ -21,6 +21,8 @@ Compatibility tags follow project policy. **[Must-match]** marks behavior an imp
 
 **Revision 3 (2026-12-20)** adds section 7, mod-layer voices and positioned sounds: dialogue speech with no talking head, the voiced bark of SPEC-024a's `mod_speak`, and the positioned effect of its `mod_play_sfx_at`. It changes nothing in sections 1 to 6. A session with no mod layer, or whose scripts never call those words, plays exactly what it did, sample for sample. Its provenance, revision history and decisions are in sections 7.1 and 7.8.
 
+**Revision 4 (2026-12-21)** adds section 8, MP3 (MPEG-1 and MPEG-2 Layer III) audio in mod layers: the portable decoder, its refusals and safe rules, and an `.mp3` beside an `.acm` name wherever an `.ogg` is looked for. It also adds section 6.14, chained Ogg Vorbis streams. It changes nothing in sections 1 to 5, and a session with no `.mp3` file and no chained Ogg file in a layer decodes and plays exactly what it did. Its provenance, revision history and decisions are in sections 8.1 and 8.11 (and 6.14 for chained streams).
+
 Out of scope: background-music streaming and fade control, the decoded-effect cache, and the script-opcode wrappers. Volume levels and their mapping to device attenuation are in section 3.13. Talking-head art selection, fidgets, and the phoneme-to-frame table are in SPEC-006 section 3.11; this document gives only the lip-sync timing that drives them. The wrappers are covered by SPEC-005 by opcode number (`0x80A3`, `0x80A5`, `0x813D`-`0x8142`); this document gives the name builders those opcodes call. Animation suffix letters are defined in SPEC-007 section 2.2, prototype layouts in SPEC-003, archive lookup in SPEC-008, and message sound fields in SPEC-002.
 
 ## 2. Binary Layout / Data Format (Byte Offset Tables)
@@ -660,6 +662,7 @@ These vectors use the section 3.13 rule, with master volume M.
 - [x] Every documented quirk tagged `[Must-match]` or `[May-improve]`
 - [x] No internal reference symbol names; only public SSL opcode names and file-format key literals
 - [x] Spec linter run against `fallout1-re` symbols with no findings
+- [x] Revision 4: every rule of section 8 tagged `[Must-match]`, `[Safe rule]` or `[May-improve]`; vectors synthetic only (section 8.9); decisions recorded (section 8.11); `cargo xtask clean-room-check` passes
 
 Verification notes: `tools/spec_lint.py` gives 0 errors. Its 5 plain-word warnings were reviewed and are benign: the math notation "column" and "remaining", the directory name "data", and the resource literal "toggle". Sound-name script opcodes are cited by number only, because CLAUDE.md bans their names. Vectors A-H were decoded by the research oracle and match the expected values above. The section 4.4 lookups were checked against the oracle resolver. The section 4.5 volumes were computed from the section 3.11 formula.
 
@@ -681,6 +684,8 @@ Update notes (2026-10-23): section 3.11 states that the on-screen test has no el
 Update notes (2026-12-01): Revision 2 adds section 6 (Ogg Vorbis audio in mod layers) with its own vectors (section 6.10) and decisions (section 6.12). Sections 1 to 5, their vectors and their tags are unchanged.
 
 Update notes (2026-12-20): Revision 3 adds section 7 (mod-layer voices and positioned sounds) with its own vectors (section 7.6) and decisions (section 7.8, D-30 to D-38). Sections 1 to 6, their vectors and their tags are unchanged.
+
+Update notes (2026-12-21): Revision 4 adds section 8 (MP3 audio in mod layers) with its own vectors (section 8.9), required tests (section 8.10) and decisions (section 8.11, D-39 to D-56), and section 6.14 (chained Ogg Vorbis streams, decisions D-57 to D-64). Section 8.5 extends the lookup of sections 6.13 and 7.2 to a same-stem `.mp3`; sections 1 to 5, their vectors and their tags are unchanged.
 
 ## 6. Ogg Vorbis Audio in Mod Layers (Revision 2)
 
@@ -721,12 +726,12 @@ The body is the segments end to end. A packet is a run of segments that ends wit
 3. the segment table or the body runs past the input;
 4. the checksum does not match;
 5. the first page of the input is not flagged as the first page of a stream, or a later page with the same serial is;
-6. a page's serial differs from the first page's. If that page is flagged as a first page, the refusal is `OggError::Unsupported` (a multiplexed or chained stream) instead;
+6. a page's serial differs from the first page's. If that page is flagged as a first page, the refusal is `OggError::Unsupported("multiplexed or chained streams")` instead (Revision 4: a chain is recognised only after a page flagged last, section 6.14);
 7. a page's sequence number is not the previous page's plus one;
 8. a page's continuation flag disagrees with whether the previous page ended inside a packet;
 9. a granule position below -1, or one lower than an earlier page's (-1 is skipped in the comparison);
 10. the stream ends inside a packet;
-11. bytes follow the page flagged last: `OggError::Unsupported` when they start with the capture pattern (a chained stream), otherwise a page error at their offset.
+11. bytes follow the page flagged last that do not begin with the capture pattern (or with as much of it as the input holds): a page error at their offset. Bytes that do begin with it are the next stream of a chain (Revision 4, section 6.14).
 
 A stream whose final page is not flagged last ends at the end of the input. `[Safe rule]`
 
@@ -734,7 +739,7 @@ A stream whose final page is not flagged last ends at the end of the input. `[Sa
 
 The first three packets are the Vorbis I identification, comment and setup headers. `[Safe rule]`
 
-**Accepted.** One logical Vorbis I stream with 1 or 2 channels at 8,000 to 192,000 Hz, floors of type 1, residues of types 0, 1 and 2, codebooks with ordered or listed (dense or sparse) lengths and value tables of lookup types 0, 1 and 2, mappings with any number of submaps and coupling steps, and both block sizes from 64 to 8,192.
+**Accepted.** One logical Vorbis I stream, or a chain of such streams (section 6.14), with 1 or 2 channels at 8,000 to 192,000 Hz, floors of type 1, residues of types 0, 1 and 2, codebooks with ordered or listed (dense or sparse) lengths and value tables of lookup types 0, 1 and 2, mappings with any number of submaps and coupling steps, and both block sizes from 64 to 8,192.
 
 **Refused as `OggError::Unsupported`:**
 
@@ -742,7 +747,7 @@ The first three packets are the Vorbis I identification, comment and setup heade
 - 3 or more channels, or a rate outside 8,000-192,000 Hz;
 - floor type 0. No current encoder writes it, and its curve needs transcendental functions the determinism rule (section 6.7) would have to fix; a later revision may add it;
 - a setup header whose codebooks declare more than 1,048,576 entries in total. The format allows 2^24 per codebook, which a few bytes of an ordered length list can ask for;
-- multiplexed and chained streams (section 6.2).
+- multiplexed streams (section 6.2), and a chain that changes format (section 6.14).
 
 **Refused as `OggError::Header`:** a missing or truncated header packet; a Vorbis version other than 0; 0 channels; a rate of 0; a block size outside 64-8,192, or a short block larger than the long one; an unset framing bit in any header; and a setup header the Vorbis I specification calls undecodable:
 
@@ -903,7 +908,7 @@ In the fourth row frame 1 is `5 + trunc(-7 / 2)` = 2: truncation toward zero. In
 | D-1 | The decoder is written by hand in `vault-formats`, with no new dependency | Owner instruction (brief of 2026-12-01, question 1) | Keeps the crate dependency-free and the wasm allow-list unchanged |
 | D-2 | Output is bit-identical within this engine, checked by tolerance against the format and exactly against the engine's own goldens | Owner instruction (brief of 2026-12-01, question 4) | A speech's length and samples reach the dialogue head, so two hosts must agree |
 | D-3 | Loop comments are `LOOPSTART`, `LOOPLENGTH` and `LOOPEND` only, names without regard to case, decimal values | Owner instruction (brief of 2026-12-01, question 7) | The names common tools write |
-| D-4 | One logical stream of 1 or 2 channels at 8,000-192,000 Hz; chained, multiplexed and other-codec streams are `Unsupported`; no Opus or FLAC | Owner instruction (brief of 2026-12-01, section 3.2 and question 8) | The mixer has no use for more |
+| D-4 | One logical stream of 1 or 2 channels at 8,000-192,000 Hz; chained, multiplexed and other-codec streams are `Unsupported`; no Opus or FLAC | Owner instruction (brief of 2026-12-01, section 3.2 and question 8). **Amended by Revision 4** (owner brief of 2026-12-21): chains of streams of one format are accepted (section 6.14) | The mixer has no use for more |
 | D-5 | Samples convert by `clamp(round(x x 32767))`, halves away from zero; the resampler is the 32.32 integer rule of section 6.8 | Owner instruction (brief of 2026-12-01, sections 3.2 and 3.3) | Stated by the brief |
 | D-6 | Floor type 0 is refused as `Unsupported` | Implementing-side default | No current encoder writes it; its curve needs cosines and an arctangent per packet, which the determinism rule would have to fix first |
 | D-7 | The tables come from 256 constants and a fixed double-precision polynomial, never from a platform maths routine | Implementing-side default | Platform `sin`, `cos`, `exp` and `pow` are not guaranteed identical between hosts and `wasm32` |
@@ -979,6 +984,36 @@ This subsection is `vault-platform`'s part, with the lookup rule itself in `vaul
 | D-28 | Loop comments also apply to looping library sounds | Implementing-side default | One loop rule for every streamed voice |
 | D-29 | A talking head from a registered `[[art]]` row of category `heads` (SPEC-024a section 2.4) has fidget counts of 0 and no fidget files are probed | Implementing-side default. **Answered by SPEC-024a Revision 8 (owner instruction, 2026-12-03):** the row may now give its counts with `good_fidgets`, `neutral_fidgets` and `bad_fidgets` (SPEC-024a section 2.4.1, Decision D-70). A row without them keeps this decision's counts of 0 | The row has a file name and no counts; a count of 0 is the case SPEC-006 section 3.11 already defines, so no new draw rule is needed. The owner may want a way to give counts |
 
+### 6.14 Chained Streams (Revision 4)
+
+**Provenance.** The implementing side, 2026-12-21, from the owner's brief "chained Ogg clips and MP3 music in mods", section 2 (owner decision 2026-12-21: the converter stays copy-only and joins a multi-clip line byte for byte). Sources: RFC 3533 section 4, the project's own approved specs (sections 6.2 to 6.13 of this one) and the brief. No decoder's source was read; the fixtures are section 6.10's, joined byte for byte. Decisions D-57 to D-64.
+
+**Rules.**
+
+1. `[Must-match]` A file of two or more complete Ogg Vorbis logical streams one after another (RFC 3533 section 4) decodes to their samples in file order, with no gap and no overlap. Each stream has its own three headers, serial, page sequence and granule positions, and is read by sections 6.2 to 6.5 as if it were alone: its own start trim and end truncation apply, and its first audio packet only primes its own overlap. A file of one stream decodes exactly as before: the same samples, the same errors, the same state hash.
+2. `[Safe rule]` A next stream begins only directly after a page flagged last, when the following bytes begin with the capture pattern or with as much of it as the input still holds. Serials are not compared between streams (D-57, D-58).
+3. `[Must-match]` Every stream must have the first stream's channel count and sample rate. A later stream that differs refuses the whole file as `OggError::Unsupported("chain changes format")`, at open; it is not resampled. Any other `Unsupported` refusal in a later stream refuses the whole file too (D-60).
+4. `[Must-match]` `total_frames` is the sum of every stream's length after its own trims. Speech timing, lip-sync and its fallback, `TooLong`, and the streamed length use it.
+5. `[Must-match]` Loop comments are read from the first stream's comment header only, as frame positions in the whole chain, checked against the chain's `total_frames` (D-61).
+6. `[Safe rule]` Damage in a later stream (a truncated last stream included) is handled as in section 6.5 item 4. Every earlier stream and the frames before the damage play, then the error is reported. `total_frames` is `None`, and a whole-file decode is an error. A last stream cut at a page boundary after its headers simply ends there.
+7. `[Safe rule]` Multiplexed streams stay unsupported. So does a first page of a new serial after a page not flagged last: `Unsupported("multiplexed or chained streams")`, or with the same serial "a second beginning-of-stream page" (D-59).
+8. `[Must-match]` Seek is exact across the chain. The conversion to the mixer's format (section 6.8) treats the chain as one signal, with no resampler restart at a join (D-62). `[May-improve]` The engine keeps one stream's setup in memory and re-reads a stream's headers when it enters that stream (D-64).
+
+**Vectors.** Chains are the fixtures of section 6.10 joined byte for byte. A+A (with the same serial and with a new one), speech+click, D+A, B+B and C+C, and the three-stream chains A+speech+click and A+A+A each decode to their streams' separate decodes end to end, with exact seeks at every join. A+B (rate), B+A, A+C (channels) and A+speech+B are refused with "chain changes format". A followed by speech, cut at every length, plays A and then the complete part of speech, with an error unless the cut is at a page boundary after its headers. D first gives loop points 11,025..16,537 over a total of 24,255 frames. Speech three times gives `total_frames` 33,075.
+
+**Decisions.**
+
+| # | Decision | Kind | Reason |
+| --- | --- | --- | --- |
+| D-57 | A new stream is recognised only directly after a page flagged last, and only when the next bytes begin with the capture pattern or as much of it as the input holds; otherwise "data after the end-of-stream page" stays a page error | Implementing-side default | RFC 3533 section 4's grouping; a cut capture pattern is a truncated next stream and reports "truncated page header" at its offset |
+| D-58 | Serials are not compared between streams; a repeated serial is accepted | Implementing-side default | A byte-for-byte join of one clip with itself repeats the serial; only one stream is ever open |
+| D-59 | A beginning-of-stream page after a page not flagged last stays `Unsupported("multiplexed or chained streams")`, or "a second beginning-of-stream page" with the same serial | Implementing-side default | RFC 3533 cannot tell it from multiplexing, which the brief keeps unsupported |
+| D-60 | Any `Unsupported` refusal in a later stream (format change, 3 channels, another codec, floor 0) refuses the whole file at open; any other damage in a later stream plays up to the damage | Implementing-side default | Extends D-15's split unchanged |
+| D-61 | Loop comments and the comment list come from the first stream only; loop positions count frames of the whole chain | Implementing-side default | The first stream's comments describe the file; a later stream's are ignored |
+| D-62 | The chain is resampled as one signal, with no resampler restart at a join | Implementing-side default | No gap and no overlap at the mixer rate too; at 22,050 Hz it equals the separate mixer decodes end to end |
+| D-63 | Packet numbers in `OggError::Packet` count from 0 within each stream; page errors carry their byte offset in the whole file | Implementing-side default | Keeps the error type; the offset locates the stream |
+| D-64 | The reader keeps one stream's setup in memory, walks every stream once at open, and re-reads a stream's headers when reading or seeking enters it | Implementing-side default | Memory bounded by one setup, whatever the number of streams |
+
 ## 7. Mod-Layer Voices and Positioned Sounds (Revision 3)
 
 ### 7.1 Scope, Provenance and Revision History
@@ -990,6 +1025,7 @@ This subsection is `vault-platform`'s part, with the lookup rule itself in `vaul
 - **Revision 1.** Sections 1 to 5.
 - **Revision 2 (2026-12-01).** Section 6, Ogg Vorbis in mod layers.
 - **Revision 3 (2026-12-20, the implementing side).** Section 7: headless dialogue speech from mod layers (section 7.3), `mod_speak`'s bark (section 7.4) and `mod_play_sfx_at`'s positioned effect (section 7.5), with vectors MS-1 to MS-18 and Decisions D-30 to D-38. Unchanged: sections 1 to 6, their vectors and tags, and every session with no mod layer.
+- **Revision 4 (2026-12-21, the implementing side).** Section 8, MP3 in mod layers; section 6.14, chained Ogg streams. Section 8.5 extends sections 7.2 and 7.5 to `.mp3` names and same-stem `.mp3` files.
 
 **Tags in this section.** `[Must-match]`: must be exactly as stated, and leaves every session without a mod layer, or without the new words, exactly as before. `[Safe rule]`: the engine's own exact rule for what the base games never do. `[May-improve]`: a freedom that changes no stated result.
 
@@ -1075,3 +1111,119 @@ Vectors MS-1 to MS-18; SPEC-024a's vectors W28 to W36; and, with no layer, every
 | D-36 | The bark plays on the effect channel, at the object's section 3.11 volume, under the four-effect limit | Owner instruction (2026-12-20) | It must not cut dialogue speech; an effect has a distance volume and a speech has not |
 | D-37 | `mod_play_sfx_at` reads names as `play_sfx` (`0x80A3`) does, with no owner | Implementing-side default, on the owner's instruction to read them as the existing sound word does | `play_sfx` is the word whose names the converter already emits; an owner would add the gender alias, which a positioned sound does not want |
 | D-38 | A refused name in a headless reply is diagnosed only with a layer mounted | Implementing-side default | Keeps a session without layers free of new diagnostics |
+
+## 8. MP3 Audio in Mod Layers (Revision 4)
+
+### 8.1 Scope, Provenance and Revision History
+
+**Provenance.** Author: the implementing side, 2026-12-21, as an owner instruction from the owner's brief "chained Ogg clips and MP3 music in mods", section 3 (owner decision 2026-12-21: the converter stays copy-only, so the engine plays the MP3 files a converted mod ships). Source categories: ISO/IEC 11172-3 and ISO/IEC 13818-3 as publicly described (MPEG-1 and MPEG-2 audio, Layer III), the project's own approved specs (sections 3.6, 3.12, 3.13, 6.8, 6.13 and 7 of this one; SPEC-023 section 3.17), the owner's brief, and tool output (a stock encoder to make the fixtures and a stock decoder's output to compare samples, both used as black boxes). No decoder's source was read, no game asset was used, and no reference executable is involved: the original games do not play MP3, so nothing in this section is a claim about them.
+
+**Revision history.** Revision 4 (2026-12-21, the implementing side): this section, with vectors M1 to M6 and Decisions D-39 to D-56; section 6.14 (chained Ogg streams). Unchanged: sections 1 to 5, their vectors and tags, and every session with no `.mp3` file in a layer.
+
+**Tags in this section.** `[Must-match]`: must be exactly as stated, and leaves every session without an `.mp3` in a layer exactly as before. `[Safe rule]`: the engine's own exact rule for data the base games never have. `[May-improve]`: an implementation freedom that changes no stated result.
+
+**Module boundary.** `[Safe rule]` The decoder is `vault_formats::mp3`. It reads a byte slice, opens no file, reads no clock, starts no thread and adds no dependency, so it compiles for `wasm32-unknown-unknown` (SPEC-023 section 3.17) with the allow-list unchanged. The lookup is in `vault_formats::sfx`; playback is `vault-platform`'s audio code.
+
+### 8.2 Accepted Streams
+
+1. `[Safe rule]` A frame is a Layer III frame of MPEG-1 (32,000, 44,100 or 48,000 Hz) or MPEG-2 (16,000, 22,050 or 24,000 Hz), mono, stereo, joint stereo or dual channel, at any bitrate of the version's table. Its 4-byte header is read big-endian: a sync of 11 one-bits, then version, layer, protection, bitrate index, sampling-frequency index, padding, private, mode, mode extension, copyright, original and emphasis, as the standards lay them out.
+2. `[Safe rule]` These headers are not frames: MPEG-2.5, Layers I and II, free format (bitrate index 0), bitrate index 15, sampling-frequency index 3 and emphasis value 2.
+3. `[Safe rule]` **Format lock.** The first frame found fixes the version, the sampling frequency and the channel count. A later header of another format is not a frame of this stream.
+4. `[Safe rule]` **Frame length.** `floor(144 x bitrate / rate) + padding` bytes for MPEG-1 and `floor(72 x bitrate / rate) + padding` for MPEG-2. A frame gives 1,152 samples per channel (MPEG-1, 2 granules) or 576 (MPEG-2, 1 granule).
+5. `[Safe rule]` **Tags.** One or more ID3v2 tags at the start (10-byte header, a synch-safe 28-bit size, plus 10 for a footer when its flag is set) are passed over. An ID3v1 tag (the last 128 bytes starting `TAG`) and an APE tag footer (32 bytes starting `APETAGEX`, with its header when flagged) at the end are excluded. Tag contents are not read.
+6. `[Safe rule]` **Info frame.** A first frame whose side-information area is all zero and which holds `Xing`, `Info` or `VBRI` right after it is not played and counts as no frame. If it also carries an encoder tag (`LAME`, `Lavc` or `Lavf`), its 12-bit encoder delay and 12-bit padding trim the output: `delay + 529` frames from the start and `padding - 529` from the end, each clamped to 0 and to the length. The tag is looked for after the side information both counting and not counting the 2 CRC bytes. Without an encoder tag nothing is trimmed.
+
+### 8.3 Decoding
+
+`[Must-match]` Within this engine, decoding follows the two standards' Layer III description:
+
+1. Side information (17 or 32 bytes for MPEG-1, 9 or 17 for MPEG-2) gives `main_data_begin`, per-channel scale-factor selection (MPEG-1) and, per granule and channel, `part2_3_length`, `big_values`, `global_gain`, the scale-factor compression, window switching with block type and mixed flag, table selection, subblock gains or region counts, pre-emphasis, scale-factor scale and the count1 table.
+2. Main data begins `main_data_begin` bytes back in the bit reservoir: the main data of earlier frames, held up to 4,096 bytes.
+3. Scale factors: MPEG-1 by `slen1`/`slen2` with scale-factor reuse across granules; MPEG-2 by the `slen` partitions of 13818-3, including the intensity-stereo partitions of the right channel and its intensity limits.
+4. Huffman decoding with the 32 tables of 11172-3 Table B.7: pair tables 0 to 15, tables 16 to 23 and 24 to 31 sharing two codes with `linbits` escapes, and the two count1 quad tables. Tables 4 and 14 are unused and a frame naming one is damage.
+5. Requantisation `sign(v) x |v|^(4/3) x 2^((global_gain - 210 - scaling)/4)` with the long-block, short-block, pre-emphasis and subblock-gain terms of the standard.
+6. Mid/side stereo by `1/sqrt(2)`; intensity stereo by the tangent ratios of 11172-3 for MPEG-1 and the `io^n` ratios of 13818-3 for MPEG-2.
+7. Reordering of short blocks, alias reduction with the 8 butterfly coefficients, the 36-point and 12-point inverse MDCT with the windows of block types 0 to 3, overlap-add, frequency inversion of odd subbands, and the 32-band polyphase synthesis with the standard's 512-coefficient window.
+8. Output samples convert by `clamp(round(x x 32768), -32768, 32767)`, halves away from zero.
+
+`[May-improve]` How the steps are computed is free provided the output is the same on every host (section 8.7). Against a stock decoder the vectors of section 8.9 differ by at most 1 in any sample, with a signal-to-noise ratio of at least 100 dB over each whole file; the tests allow 2 and 90 dB.
+
+### 8.4 Length
+
+1. `[Safe rule]` A stream's length is the sum of the frame lengths of every frame found (section 8.6 rule 1 includes damaged frames), less the trims of section 8.2 item 6. It is known when the stream is opened, before any sample is decoded.
+2. `[Safe rule]` The output starts at the first played sample of the first frame, with the filterbanks' delay of 529 samples not removed unless an encoder tag removes it.
+
+### 8.5 Lookup
+
+1. `[Safe rule]` Wherever section 6.13's lookup looks for a same-stem `.ogg` beside an `.acm` request (effects through section 3.9's alias chain, dialogue speech and the stem a lip file stores, narration, city and map music, and library sound names ending `.acm`), it also looks for the same-stem `.mp3`. In each layer the `.acm` wins, then the `.ogg`, then the `.mp3`. The first layer, from the highest down, holding any of the three serves the request.
+2. `[Must-match]` With none of them in any layer, the path is read exactly as before. The base data is never searched for `.mp3`.
+3. `[Safe rule]` A name that already ends `.mp3` (a library sound name, a section 7.2 speech name, a section 7.5 effect name) is read as named, from the layers only. Section 7.2 item 2 appends no `.acm` to such a name, and section 7.2 item 3's layer test counts a same-stem `.mp3`.
+4. `[Must-match]` The companion keeps the case of the request's extension (`A.ACM` gives `A.MP3`); case otherwise folds as for every `VfsPath`. A folder layer and a layer in memory behave alike.
+5. `[Safe rule]` Only an absent file lets the search go on, as section 6.13 rule 5 says.
+
+### 8.6 Safe Rules for Damaged Input
+
+1. `[Safe rule]` **Resync.** Bytes that do not begin a frame are passed over one at a time. After a gap, a candidate header counts as a frame only when the next header of the same format follows it exactly, or it ends exactly at the end of the audio. Passed-over bytes give no samples. The frame after a gap starts with an empty reservoir.
+2. `[Safe rule]` **Undecodable frame.** A frame whose header is valid but whose CRC does not match (when protected; polynomial `0x8005`, initial value `0xFFFF`, over header bytes 2 and 3 and the side information), whose side information is invalid (`big_values` above 288, block type 0 with window switching), whose `main_data_begin` reaches back past the bytes the reservoir holds, or whose Huffman data names an unused table or runs past its granule, is decoded as zero spectral lines for all its granules. It keeps its length, the earlier frame's overlap plays out, and it is counted as skipped.
+3. `[Safe rule]` **Truncated end.** A last frame that does not fit in the audio is dropped.
+4. `[Safe rule]` **No frame.** A file in which no frame is found is refused (`NoFrames`). It plays nothing and is reported once per path, as an unreadable ACM is; a layer's refused `.mp3` never falls back to a lower layer's file.
+5. `[Safe rule]` A whole decode (effect, speech) or a streamed pass (music, looping library sound) that met skipped frames gives one diagnostic, and plays.
+6. `[Safe rule]` A stream longer than `acm::MAX_SAMPLES` mixer samples is refused when decoded whole (`TooLong`).
+7. `[Safe rule]` No input makes the decoder panic, loop without end or allocate beyond the reservoir, the frame index and its output. A fuzz target (`mp3`) checks this.
+
+### 8.7 Determinism
+
+`[Must-match]` The output is bit-identical on every host, `wasm32` included. The decoder uses no platform `sin`, `cos`, `pow`, `exp` or `cbrt`: cosines and sines come from a fixed Taylor series after exact integer range reduction, `x^(4/3)` from a fixed Newton iteration for the cube root, `2^(k/4)` from exact powers of two and four constants, and the synthesis window from 257 stored integers scaled by `2^-16` with the standard's symmetry. Only IEEE-754 addition, multiplication, division and square root are used, in a fixed order.
+
+### 8.8 Mixer and Platform
+
+1. `[Safe rule]` Conversion to the mixer's format (section 3.6) is section 6.8's: channels first, then the 32.32 integer resampler to 22,050 Hz.
+2. `[Must-match]` Effects, speech and narration from an `.mp3` decode whole to mono at the point where an ACM file decodes and then play as a decoded ACM voice does: the same channel, the four-effect limit, the levels of section 3.13.
+3. `[Safe rule]` Music (stereo) and looping library sounds (mono) stream through section 6.13's ring, with its underrun, stop and cache rules.
+4. `[Safe rule]` **Loops.** An MP3 has no loop comments: a looping request loops the whole stream from its first frame, as ACM music does.
+5. `[Safe rule]` **Lip-sync.** An MP3 speech uses its `.LIP` file as section 6.13 says for Ogg: positions are bytes of the converted mono 22,050 Hz stream, and the speech's length is the exact converted sample count.
+6. `[Must-match]` Audio output changes no hash, save, checkpoint or replay digest (section 6.13, Determinism).
+
+### 8.9 Synthetic Vectors
+
+Six files made from synthetic tones by a stock encoder, committed as hex beside 256 frames of a stock decoder's output each, starting at frame 2,900 of the decoded stream:
+
+| Vector | Format | Content | Frames | Info frame | Start trim | End trim |
+| --- | --- | --- | --- | --- | --- | --- |
+| M1 | MPEG-1, 44,100 Hz, joint stereo, CBR | Two tones | 5 | Yes | 1,105 | 245 |
+| M2 | MPEG-1, 48,000 Hz, mono, CRC | One tone | 6 | Yes | 1,105 | 1,007 |
+| M3 | MPEG-2, 22,050 Hz, mono, no tag | One tone | 10 | No | 0 | 0 |
+| M4 | MPEG-1, 32,000 Hz, stereo, VBR | Two tones | 6 | Yes | 1,105 | 1,007 |
+| M5 | MPEG-2, 24,000 Hz, stereo, ID3v2 and ID3v1 tags | Two tones | 11 | Yes | 1,105 | 431 |
+| M6 | MPEG-1, 44,100 Hz, mono | Clicks (short blocks) | 7 | Yes | 1,105 | 344 |
+
+Each also has an exact golden: an FNV-1a digest of the whole decoded output, which fixes the engine's own samples. Damage vectors, made from these: a header damaged in the middle (two frames skipped, the rest plays); a CRC byte changed (one silent frame); the first frames cut so `main_data_begin` underflows (one silent frame); the last frame cut (dropped); no frame at all (`NoFrames`); every byte changed in turn (no panic).
+
+Lookup vectors: a layer's `sound/sfx/a.mp3` serves `sound/sfx/a.ACM` as `sound/sfx/a.MP3`; a layer holding `a.mp3` and `a.ogg` serves the `.ogg`; a higher layer's `.mp3` wins over a lower layer's `.ogg`; a base `b.mp3` serves nothing; a layer's `.mp3` music, effect and talking-head speech play exactly as decoded voices of the decoder's output.
+
+### 8.10 Required Tests
+
+Named `spec010_rev4_...`: in `vault-formats`, the vectors above, the table and trigonometry checks, the Huffman prefix-code checks, the safe rules, the streaming and whole-file conversions agreeing, and the lookup vectors; in `vault-core`, `mod_speak` and `mod_play_sfx_at` with `.mp3` names and stems; in `vault-platform`, music streaming and looping, the Ogg-over-MP3 order, a broken file reported once, MP3 effects, a looping library MP3, and an MP3 talking head lip-syncing for its decoded length. Every earlier audio test passes unchanged.
+
+### 8.11 Decisions
+
+| # | Decision | Kind | Reason |
+| --- | --- | --- | --- |
+| D-39 | The decoder is written by hand in `vault-formats` from the public standards, with no new dependency and no decoder source read | Owner instruction (brief of 2026-12-21, section 3) | Keeps the crate dependency-free and the wasm allow-list unchanged |
+| D-40 | An `.mp3` beside an `.acm` name serves music, effects and speech; `.ogg` wins over `.mp3`; nothing changes when neither exists | Owner instruction (brief of 2026-12-21, section 3) | The converter stays copy-only (owner decision 2026-12-21) |
+| D-41 | Layers only: the base data is never searched for `.mp3` | Implementing-side default, following D-21 | The base game cannot change by accident |
+| D-42 | In one layer `.acm` comes before `.ogg` before `.mp3`; across layers the highest layer holding any of them wins | Implementing-side default | Extends section 6.13's order without changing it |
+| D-43 | A name ending `.mp3` is read as named, from the layers only | Implementing-side default | As `.ogg` names, section 6.13 rule 3 |
+| D-44 | MPEG-2.5 is not accepted; a file of only such frames is `NoFrames` | Implementing-side default | Not in either ISO standard; rates below 16,000 Hz add nothing for the mixer's 22,050 Hz |
+| D-45 | Free format and Layers I and II are not accepted | Implementing-side default | Free format needs a guessed frame length; no music tool writes Layers I or II for game audio |
+| D-46 | Xing, Info and VBRI frames are not played | Implementing-side default | They hold no audio, only an index |
+| D-47 | An encoder tag trims `delay + 529` at the start and `padding - 529` at the end; without one nothing is trimmed | Implementing-side default | The encoder's own gapless convention; the stock decoder compared against trims the same |
+| D-48 | ID3 and APE tags are skipped unread, so an MP3 has no loop points and loops whole | Implementing-side default | No common loop-point convention exists for MP3 |
+| D-49 | The stream locks to its first frame's version, rate and channel count; another format is damage | Implementing-side default | The mixer conversion is fixed when the stream opens |
+| D-50 | A frame with a valid header and undecodable contents plays as zero spectral lines for its full length | Implementing-side default | Keeps the length and lip-sync timing, and lets the overlap fade out instead of clicking |
+| D-51 | A gap of non-frame bytes produces no samples and empties the reservoir | Implementing-side default | Main data cannot be trusted across a gap |
+| D-52 | A truncated last frame is dropped | Implementing-side default | Its main data is incomplete |
+| D-53 | A file with no frame is refused, reported once, and never falls back to a lower layer | Implementing-side default, following section 6.13 Failures rule 1 | One failure rule for every codec |
+| D-54 | Skipped frames give one diagnostic per whole decode or streamed pass, and the file plays | Implementing-side default | Damage is reported without flooding the log |
+| D-55 | The CRC, when present, is checked; a mismatch makes the frame silent | Implementing-side default | The standard's purpose for it; a damaged frame would otherwise play as noise |
+| D-56 | Output is bit-identical on every host, by fixed series and integer tables rather than platform maths routines | Implementing-side default, following D-2 and D-7 | A speech's length and samples reach the dialogue head |

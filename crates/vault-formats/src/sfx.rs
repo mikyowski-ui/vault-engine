@@ -228,17 +228,19 @@ pub fn narration_path(name: &[u8]) -> String {
 }
 
 /// The codec of an audio file a request reads (owner brief
-/// `docs/ogg-audio-streaming.md` section 3.1).
+/// `docs/ogg-audio-streaming.md` section 3.1; MP3, SPEC-010 Revision 4
+/// section 8.5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AudioCodec {
     Acm,
     Ogg,
+    Mp3,
 }
 
 /// The file that serves an audio request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AudioFile {
-    /// The path read: the request's own, or its same-stem `.ogg`.
+    /// The path read: the request's own, or its same-stem `.ogg` or `.mp3`.
     pub path: String,
     pub codec: AudioCodec,
     pub bytes: Vec<u8>,
@@ -257,18 +259,49 @@ fn strip_extension<'a>(path: &'a str, extension: &str) -> Option<&'a str> {
 /// The same-stem Ogg of an `.acm` path (`.ogg` in the case of the
 /// extension it replaces), or `None` when `path` does not end `.acm`.
 pub fn ogg_companion(path: &str) -> Option<String> {
-    let stem = strip_extension(path, ".acm")?;
-    let upper = path.ends_with(".ACM");
-    Some(format!("{stem}{}", if upper { ".OGG" } else { ".ogg" }))
+    companion(path, ".ogg")
 }
 
-/// Owner brief section 3.1, the lookup every audio request makes.
+/// SPEC-010 Revision 4 section 8.5: the same-stem MP3 of an `.acm` path
+/// (`.mp3` in the case of the extension it replaces), or `None` when
+/// `path` does not end `.acm`.
+pub fn mp3_companion(path: &str) -> Option<String> {
+    companion(path, ".mp3")
+}
+
+/// `path` with its `.acm` extension replaced by `extension` (lower case),
+/// upper-cased when the request's extension is `.ACM`.
+fn companion(path: &str, extension: &str) -> Option<String> {
+    let stem = strip_extension(path, ".acm")?;
+    let upper = path.ends_with(".ACM");
+    let extension = if upper {
+        extension.to_ascii_uppercase()
+    } else {
+        extension.to_owned()
+    };
+    Some(format!("{stem}{extension}"))
+}
+
+/// The codec a path names directly: `.ogg` or `.mp3` (without case).
+pub fn named_codec(path: &str) -> Option<AudioCodec> {
+    if strip_extension(path, ".ogg").is_some() {
+        Some(AudioCodec::Ogg)
+    } else if strip_extension(path, ".mp3").is_some() {
+        Some(AudioCodec::Mp3)
+    } else {
+        None
+    }
+}
+
+/// Owner brief section 3.1, the lookup every audio request makes, with
+/// SPEC-010 Revision 4 section 8.5's MP3.
 ///
 /// - A path ending `.acm`: the mod layers from the highest down; in each the
-///   `.acm` wins, then its same-stem `.ogg`; the first layer holding either
-///   serves it. With neither in any layer, the path is read exactly as
-///   before (the base data is never searched for `.ogg`).
-/// - A path ending `.ogg` is read as named, from the layers only.
+///   `.acm` wins, then its same-stem `.ogg`, then its same-stem `.mp3`; the
+///   first layer holding any of them serves it. With none in any layer, the
+///   path is read exactly as before (the base data is never searched for
+///   `.ogg` or `.mp3`).
+/// - A path ending `.ogg` or `.mp3` is read as named, from the layers only.
 /// - Any other path is read as before, as ACM.
 ///
 /// Case folds as every `VfsPath` does. A layer's read failure other than an
@@ -284,8 +317,8 @@ pub fn read_audio(
         bytes,
         layer,
     };
-    if let Some(ogg) = ogg_companion(path) {
-        match vfs.read_first_in_layers(&[path, &ogg], max_bytes) {
+    if let (Some(ogg), Some(mp3)) = (ogg_companion(path), mp3_companion(path)) {
+        match vfs.read_first_in_layers(&[path, &ogg, &mp3], max_bytes) {
             Some(Ok((0, bytes, layer))) => {
                 return Ok(serve(
                     path.to_owned(),
@@ -293,17 +326,20 @@ pub fn read_audio(
                     (bytes, Some(layer)),
                 ));
             }
-            Some(Ok((_, bytes, layer))) => {
+            Some(Ok((1, bytes, layer))) => {
                 return Ok(serve(ogg, AudioCodec::Ogg, (bytes, Some(layer))));
+            }
+            Some(Ok((_, bytes, layer))) => {
+                return Ok(serve(mp3, AudioCodec::Mp3, (bytes, Some(layer))));
             }
             Some(Err(error)) => return Err(error),
             None => {}
         }
-    } else if strip_extension(path, ".ogg").is_some() {
+    } else if let Some(codec) = named_codec(path) {
         return match vfs.read_first_in_layers(&[path], max_bytes) {
-            Some(found) => found.map(|(_, bytes, layer)| {
-                serve(path.to_owned(), AudioCodec::Ogg, (bytes, Some(layer)))
-            }),
+            Some(found) => {
+                found.map(|(_, bytes, layer)| serve(path.to_owned(), codec, (bytes, Some(layer))))
+            }
             None => Err(crate::VfsError::NotFound(crate::VfsPath::new(path)?)),
         };
     }
@@ -312,11 +348,17 @@ pub fn read_audio(
 }
 
 /// Whether some mod layer holds the same-stem `.ogg` of the `.acm` path
-/// `path`: with the file test the caller already makes for the `.acm`,
-/// this answers whether a §3.9 alias-chain stem exists under the owner
-/// brief's section 3.1.
+/// `path`.
 pub fn layer_ogg(vfs: &dyn crate::Vfs, path: &str) -> bool {
     ogg_companion(path).is_some_and(|ogg| vfs.layers_hold(&ogg))
+}
+
+/// Whether some mod layer holds the same-stem `.ogg` or `.mp3` of the
+/// `.acm` path `path`: with the file test the caller already makes for the
+/// `.acm`, this answers whether a §3.9 alias-chain stem exists under the
+/// owner brief's section 3.1 and SPEC-010 Revision 4 section 8.5.
+pub fn layer_companion(vfs: &dyn crate::Vfs, path: &str) -> bool {
+    layer_ogg(vfs, path) || mp3_companion(path).is_some_and(|mp3| vfs.layers_hold(&mp3))
 }
 
 /// SPEC-010 Revision 3 §7.2: why a mod sound name is refused.
@@ -370,13 +412,12 @@ pub fn check_mod_name(name: &[u8]) -> Result<(), ModNameError> {
     }
     Ok(())
 }
-/// `name` with `.acm` appended unless it already ends `.acm` or `.ogg`
-/// (without case), under `directory`.
+/// `name` with `.acm` appended unless it already ends `.acm`, `.ogg` or
+/// `.mp3` (without case), under `directory`.
 fn mod_audio_path(directory: &str, name: &[u8]) -> Result<String, ModNameError> {
     check_mod_name(name)?;
     let name = String::from_utf8_lossy(name);
-    let named =
-        strip_extension(&name, ".acm").is_some() || strip_extension(&name, ".ogg").is_some();
+    let named = strip_extension(&name, ".acm").is_some() || named_codec(&name).is_some();
     Ok(if named {
         format!("{directory}/{name}")
     } else {
@@ -385,7 +426,7 @@ fn mod_audio_path(directory: &str, name: &[u8]) -> Result<String, ModNameError> 
 }
 /// SPEC-010 Revision 3 §7.2: the speech path of a mod sound name,
 /// `sound/speech/<name>` with `.acm` appended unless the name already ends
-/// `.acm` or `.ogg`.
+/// `.acm` or `.ogg` (or, Revision 4 §8.5, `.mp3`).
 pub fn mod_speech_path(name: &[u8]) -> Result<String, ModNameError> {
     mod_audio_path("sound/speech", name)
 }
@@ -396,11 +437,19 @@ pub fn mod_ogg_effect_path(name: &[u8]) -> Option<String> {
     let text = std::str::from_utf8(name).ok()?;
     strip_extension(text, ".ogg").map(|_| format!("sound/sfx/{text}"))
 }
+/// SPEC-010 Revision 4 §8.5: an effect name that ends `.ogg` or `.mp3`
+/// names the file `sound/sfx/<name>` itself (read from the layers only);
+/// `None` for any other name, which takes the §3.9 lookup.
+pub fn mod_named_effect_path(name: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(name).ok()?;
+    named_codec(text).map(|_| format!("sound/sfx/{text}"))
+}
 /// SPEC-010 Revision 3 §7.2: whether a mod layer serves the audio path
-/// `path` under §6.13 rules 1 and 3 — an `.ogg` path as named, any other
-/// path or its same-stem `.ogg` — never counting the base data.
+/// `path` under §6.13 rules 1 and 3 — an `.ogg` (or, Revision 4 §8.5,
+/// `.mp3`) path as named, any other path or its same-stem `.ogg` or `.mp3`
+/// — never counting the base data.
 pub fn layers_hold_audio(vfs: &dyn crate::Vfs, path: &str) -> bool {
-    vfs.layers_hold(path) || layer_ogg(vfs, path)
+    vfs.layers_hold(path) || layer_companion(vfs, path)
 }
 
 pub const FULL_VOLUME: i32 = 32767;

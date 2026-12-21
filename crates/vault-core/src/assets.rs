@@ -166,7 +166,8 @@ pub trait WorldAssets {
         0
     }
     /// SPEC-010 Revision 3 §7.2: whether a mod layer serves the audio path
-    /// `path` (`.acm` then its same-stem `.ogg`, or an `.ogg` as named),
+    /// `path` (`.acm` then its same-stem `.ogg`, then its same-stem `.mp3`
+    /// (Revision 4 §8.5), or an `.ogg` or `.mp3` as named),
     /// never counting the base data; `false` for plain game data.
     fn layer_audio(&self, _path: &str) -> bool {
         false

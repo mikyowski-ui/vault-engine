@@ -77,7 +77,8 @@ pub(crate) struct TestAssets {
     /// How many mod layers these assets report.
     pub layers: usize,
     /// Audio files the mod layers hold, as lower-case paths (SPEC-010
-    /// Revision 3): an `.acm` request also finds its same-stem `.ogg`.
+    /// Revision 3): an `.acm` request also finds its same-stem `.ogg`, and
+    /// (Revision 4 §8.5) its same-stem `.mp3`.
     pub layer_audio: BTreeSet<String>,
 }
 impl TestAssets {
@@ -109,8 +110,11 @@ impl WorldAssets for TestAssets {
     }
     fn layer_audio(&self, path: &str) -> bool {
         let path = path.to_ascii_lowercase();
-        let ogg = path.strip_suffix(".acm").map(|stem| format!("{stem}.ogg"));
-        self.layer_audio.contains(&path) || ogg.is_some_and(|ogg| self.layer_audio.contains(&ogg))
+        let stem = path.strip_suffix(".acm");
+        self.layer_audio.contains(&path)
+            || ["ogg", "mp3"].iter().any(|extension| {
+                stem.is_some_and(|stem| self.layer_audio.contains(&format!("{stem}.{extension}")))
+            })
     }
     fn reader(&self, id: &str) -> Option<crate::ui::reader::RegisteredReader> {
         self.readers.get(id).cloned()

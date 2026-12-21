@@ -8,8 +8,9 @@ use super::*;
 use crate::{config::ModList, preview::PreviewArgs};
 use std::path::Path;
 use vault_core::ui::cursor::Mode;
+use vault_fixtures::mp3 as mp3_fixture;
 use vault_fixtures::vorbis as ogg;
-use vault_formats::{ByteSource, LocalDirProvider, MemoryDir, MemoryMount, vorbis};
+use vault_formats::{ByteSource, LocalDirProvider, MemoryDir, MemoryMount, mp3, vorbis};
 
 /// Write `(path, bytes)` files under `root`.
 fn write(root: &Path, files: &[(&str, Vec<u8>)]) {
@@ -309,6 +310,10 @@ enum HeadRow {
 enum Speech {
     Acm,
     Ogg,
+    /// SPEC-010 Revision 4 §8.5.
+    Mp3,
+    /// SPEC-010 Revision 4 §6.14: two speech clips joined byte for byte.
+    OggChain,
 }
 
 /// `talk_p_proc`: `start_gdialog` with message list 1 (the base
@@ -377,6 +382,17 @@ fn write_layer(root: &Path, row: HeadRow, speech: Speech) -> usize {
             let bytes = ogg::speech_tone();
             let samples = vorbis::decode_to_mixer(&bytes, 1).unwrap().len();
             (("sound/speech/modhd/hello.ogg", bytes), samples)
+        }
+        Speech::OggChain => {
+            let bytes = ogg::chain(&[ogg::speech_tone(), ogg::speech_tone()]);
+            let samples = vorbis::decode_to_mixer(&bytes, 1).unwrap().len();
+            assert_eq!(samples, 2 * 11025);
+            (("sound/speech/modhd/hello.ogg", bytes), samples)
+        }
+        Speech::Mp3 => {
+            let bytes = mp3_fixture::mono_22050();
+            let samples = mp3::decode_to_mixer(&bytes, 1).unwrap().len();
+            (("sound/speech/modhd/hello.mp3", bytes), samples)
         }
     };
     let quarter = (samples / 4) as i32;
@@ -813,4 +829,157 @@ fn object_sounds_play_at_the_objects_effect_volume() {
     }
     preview.image().unwrap();
     assert_eq!(mixer.lock().unwrap().voices(), crate::audio::EFFECT_VOICES);
+}
+
+/// SPEC-010 Revision 4 §6.14: a chained Ogg speech plays as one sound, and
+/// the mouth follows the `.lip` track over the whole chain's length.
+#[test]
+fn spec010_rev4_chained_ogg_speech_lip_syncs_for_its_whole_length() {
+    for memory in [false, true] {
+        talking_head(HeadRow::ListFile, Speech::OggChain, memory);
+    }
+}
+
+/// SPEC-010 Revision 4 §8.5 and §8.8: a layer's `.mp3` speech beside the
+/// reply's `.acm` name plays, the mouth follows the `.lip` track, and the
+/// speech lasts exactly the MP3's decoded length at the mixer rate.
+#[test]
+fn spec010_rev4_an_mp3_talking_head_lip_syncs_for_its_decoded_length() {
+    let samples = mp3::decode_to_mixer(&mp3_fixture::mono_22050(), 1)
+        .unwrap()
+        .len();
+    assert_eq!(samples, 5760, "10 MPEG-2 frames at 22,050 Hz, untrimmed");
+    for memory in [false, true] {
+        talking_head(HeadRow::ListFile, Speech::Mp3, memory);
+        talking_head(HeadRow::Registered, Speech::Mp3, memory);
+    }
+}
+
+/// SPEC-010 Revision 4 §8.5: a layer's `.mp3` effect beside an `.acm`
+/// name decodes whole to mono at the mixer rate and plays on the effect
+/// channel at the ACM effect's level; a §3.9 alias stem found only as a
+/// layer's `.mp3` resolves; a same-stem `.ogg` in the layer wins.
+#[test]
+fn spec010_rev4_layer_mp3_effects_play_and_ogg_wins() {
+    let corpus = synthetic_corpus();
+    write(
+        corpus.path(),
+        &[("sound/sfx/IB1P1XX1.ACM", sound_fixture::acm('A'))],
+    );
+    let (mut plain, plain_mixer) =
+        session(Arc::new(LocalDirProvider::mount(corpus.path()).unwrap()));
+    plain.host.world.effects.push_back(effect(b"IB1P1XX1"));
+    plain.image().unwrap();
+    let level = plain_mixer.lock().unwrap().level(Channel::Effect).unwrap();
+    for memory in [false, true] {
+        let layer = tempfile::tempdir().unwrap();
+        write(
+            layer.path(),
+            &[
+                // Joint stereo at 44,100 Hz: mixed to mono and resampled.
+                ("sound/sfx/ib1p1xx1.mp3", mp3_fixture::joint_44100()),
+                ("sound/sfx/mamtntan.mp3", mp3_fixture::mono_48000_crc()),
+                ("sound/sfx/both.mp3", mp3_fixture::joint_44100()),
+                ("sound/sfx/both.ogg", ogg::tone_mono_22050()),
+            ],
+        );
+        let (mut preview, mixer) = session(mount(corpus.path(), layer.path(), memory));
+        for (name, samples) in [
+            (
+                &b"IB1P1XX1"[..],
+                mp3::decode_to_mixer(&mp3_fixture::joint_44100(), 1).unwrap(),
+            ),
+            (
+                b"MALIEUAN",
+                mp3::decode_to_mixer(&mp3_fixture::mono_48000_crc(), 1).unwrap(),
+            ),
+            (
+                b"BOTH",
+                vorbis::decode_to_mixer(&ogg::tone_mono_22050(), 1).unwrap(),
+            ),
+        ] {
+            preview.host.world.effects.push_back(effect(name));
+            preview.image().unwrap();
+            let at = format!("{} memory {memory}", String::from_utf8_lossy(name));
+            assert_eq!(
+                mixer.lock().unwrap().level(Channel::Effect),
+                Some(level),
+                "{at}"
+            );
+            let frames = samples.len() + 100;
+            assert_eq!(
+                heard(&mixer, frames),
+                reference(&preview, samples, level, Channel::Effect, frames),
+                "{at}"
+            );
+        }
+    }
+}
+
+/// SPEC-010 Revision 4 §8.6: a layer's `.mp3` with no frame plays nothing
+/// and is reported once; the base `.acm` below it is not used.
+#[test]
+fn spec010_rev4_a_layers_broken_mp3_effect_plays_nothing() {
+    let corpus = synthetic_corpus();
+    write(
+        corpus.path(),
+        &[("sound/sfx/IB1P1XX1.ACM", sound_fixture::acm('A'))],
+    );
+    let layer = tempfile::tempdir().unwrap();
+    write(
+        layer.path(),
+        &[("sound/sfx/ib1p1xx1.mp3", vec![0x55; 3000])],
+    );
+    let (mut preview, mixer) = session(mount(corpus.path(), layer.path(), false));
+    for _ in 0..2 {
+        preview.host.world.effects.push_back(effect(b"IB1P1XX1"));
+        preview.image().unwrap();
+        assert!(!mixer.lock().unwrap().playing(Channel::Effect));
+    }
+    assert!(preview.sounds.failed("sound/sfx/IB1P1XX1.ACM"));
+}
+
+/// SPEC-010 Revision 4 §8.8: a looping library sound served by a layer's
+/// `.mp3` streams on its slot; a library name ending `.mp3` is read as
+/// named from the layer and, played once, decodes whole.
+#[test]
+fn spec010_rev4_looping_library_mp3_streams() {
+    let corpus = synthetic_corpus();
+    let layer = tempfile::tempdir().unwrap();
+    write(
+        layer.path(),
+        &[("sound/sfx/loop.mp3", mp3_fixture::mono_22050())],
+    );
+    let (mut preview, mixer) = session(mount(corpus.path(), layer.path(), false));
+    let library = |filename: &[u8], mode| WorldEffect::LibrarySound {
+        slot: 1,
+        filename: filename.to_vec(),
+        mode,
+    };
+    preview
+        .host
+        .world
+        .effects
+        .push_back(library(b"sound\\sfx\\loop.acm", 1));
+    preview.image().unwrap();
+    assert!(mixer.lock().unwrap().playing(Channel::Library(1)));
+    preview.tick(10).unwrap();
+    assert!(!mixer.lock().unwrap().playing(Channel::Library(1)));
+    preview
+        .host
+        .world
+        .effects
+        .push_back(library(b"SOUND\\SFX\\LOOP.MP3", 0));
+    preview.image().unwrap();
+    let samples = mp3::decode_to_mixer(&mp3_fixture::mono_22050(), 1).unwrap();
+    assert_eq!(
+        heard(&mixer, samples.len() + 4),
+        reference(
+            &preview,
+            samples.clone(),
+            sfx::LIBRARY_LEVEL,
+            Channel::Library(1),
+            samples.len() + 4,
+        )
+    );
 }

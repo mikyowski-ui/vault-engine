@@ -82,7 +82,7 @@ needed to build, test, or run the synthetic shell and preview fixtures.
 | `SPEC-007` | Critter art, hex routing and combat resolution |
 | `SPEC-008` | Archives, save slots, world travel and Pip-Boy state |
 | `SPEC-009` | Combat AI packets, threat selection and NPC turns |
-| `SPEC-010` | Sound effect names, ACM audio decoding, and Ogg Vorbis audio in mod layers |
+| `SPEC-010` | Sound effect names, ACM audio decoding, and Ogg Vorbis and MP3 audio in mod layers |
 | `SPEC-011` | Items, drugs, barter and character progression |
 | `SPEC-012` | Movies (`.MVE`), movie fades and subtitles (`.SVE`) |
 | `SPEC-013` | Active skills, loot and barter windows, poison and radiation, elevation transitions |
@@ -2891,8 +2891,12 @@ game is untouched: the base data is never searched for `.ogg`.
   wins, then the same stem with `.ogg`; the first layer holding either serves
   the request. A library sound name ending `.ogg` is read from layers only.
 - **Accepted streams.** One Vorbis I stream of 1 or 2 channels at 8,000 to
-  192,000 Hz. Chained or multiplexed streams, other codecs and floor type 0
-  are refused. `vault_formats::vorbis` is the engine's own decoder, with no
+  192,000 Hz, or several such streams joined byte for byte (a chained file,
+  Revision 4), which play one after another as one sound. Every stream of a
+  chain must have the first one's channels and rate, or the file is refused;
+  speech timing and lip-sync use the whole chain's length, and loop comments
+  come from the first stream. Multiplexed streams, other codecs and floor
+  type 0 are refused. `vault_formats::vorbis` is the engine's own decoder, with no
   dependency, and gives the same samples on every host.
 - **Effects, speech and narration** decode whole to mono at 22,050 Hz and play
   as ACM ones do: same channels, the four-effect limit, the same levels.
@@ -2915,6 +2919,15 @@ game is untouched: the base data is never searched for `.ogg`.
   idles between speeches as a listed head with that count does; a row
   without the keys has no fidget animations and logs `head N has no
   fidget art to select` once idle.
+- **MP3 (SPEC-010 section 8, Revision 4).** Wherever an `.ogg` is looked for
+  beside an `.acm` name, a same-stem `.mp3` is accepted too, from layers only;
+  in one layer the order is `.acm`, `.ogg`, `.mp3`. MPEG-1 and MPEG-2 Layer
+  III, mono or stereo, CBR or VBR, play through the engine's own decoder
+  (`vault_formats::mp3`, no dependency). ID3v2 and ID3v1/APE tags are skipped,
+  and a LAME gapless tag trims the encoder delay. An MP3 has no loop points:
+  a looping track repeats the whole file. A damaged frame plays as one silent
+  frame and decoding resumes at the next good header; a file with no
+  decodable frame plays nothing and is reported once.
 - **Speakers without a head (SPEC-010 section 7).** A dialogue line whose
   message has a sound field plays it as speech even when no talking head is
   shown, from `sound/speech/<name>` (`.acm`, then `.ogg`). The name may hold

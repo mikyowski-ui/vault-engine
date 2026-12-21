@@ -27,6 +27,9 @@
 //! and for vector D also `-metadata LOOPSTART=11025 -metadata LOOPLENGTH=5512`.
 //! (ffmpeg 8.1.3 with libvorbis.) Each stream is three or four pages: the
 //! identification header, the comment and setup headers, then the audio.
+//!
+//! SPEC-010 Revision 4 chains (RFC 3533 section 4) are these streams joined
+//! byte for byte by [`chain`]; no other encoding is involved.
 
 fn hex(text: &str) -> Vec<u8> {
     let mut bytes = Vec::new();
@@ -74,4 +77,11 @@ pub fn speech_tone() -> Vec<u8> {
 /// short ones and back.
 pub fn click_tone() -> Vec<u8> {
     hex(include_str!("vorbis/click-mono-22050.ogg.hex"))
+}
+
+/// Streams joined byte for byte: an Ogg chain (RFC 3533 section 4), as a
+/// mod's converter joins the clips of one narrated line (SPEC-010
+/// Revision 4).
+pub fn chain(streams: &[Vec<u8>]) -> Vec<u8> {
+    streams.concat()
 }
