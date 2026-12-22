@@ -342,6 +342,14 @@ for byte.
 | --- | --- | --- | --- |
 | SPEC-010 | 4 | Section 8: MP3 in mod layers (decoder, lookup beside `.acm` names, safe rules); section 6.14: chained Ogg Vorbis streams | D-39 to D-56 (MP3), D-57 to D-64 (chains) |
 
+Engine Wave 2B-9, of 2026-12-21, was built from request B of the owner's engine report
+of 2026-12-21 ("make replays tell the truth"). The report was checked before use: it
+holds no source path, no 40-character hash and no code listing. No dependency was added.
+
+| Spec | Revision | What it records | Decisions |
+| --- | --- | --- | --- |
+| SPEC-021 | 11 | Section 3.16: a log line for every `bot` record's outcome and for the end of every accepted walk and talk; a hidden object is refused as a target | D-77 to D-81 |
+
 **Which text is canonical (owner instruction, 2026-12-01).** Since the Team A/B split
 ended on 2026-11-01, the specs in `specs/approved/` of this repository are the canonical
 ones. A research-vault revision no longer supersedes them by arriving: it replaces a

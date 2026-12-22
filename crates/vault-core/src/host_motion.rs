@@ -10,6 +10,7 @@
 use crate::{
     LootRequest, ObjectAction, ObjectRef, ScriptEvent, WorldEffect, WorldError,
     assets::WorldAssets,
+    autoplay::TalkEnd,
     choreography::{Begin, Driver, Entry, Frames, Refused, Stepped},
     clicks::{Click, ClickState, Policy, busy_policy},
     critical::{effect, hit_mode},
@@ -431,6 +432,25 @@ impl<A: WorldAssets> WorldHost<A> {
             .any(|sequence| !sequence.insignificant && sequence.owns(object))
             || self.running_motions.iter().any(|running| {
                 !running.cancelled && !running.insignificant && running.owners.contains(&object)
+            })
+    }
+    /// The identifier of the sequence that holds `object`
+    /// ([`Self::owns_motion`]), if one does. A later sequence never has an
+    /// earlier one's identifier.
+    pub fn motion_of(&self, object: ObjectRef) -> Option<u64> {
+        self.motions
+            .iter()
+            .find(|sequence| !sequence.insignificant && sequence.owns(object))
+            .map(|sequence| sequence.id)
+            .or_else(|| {
+                self.running_motions
+                    .iter()
+                    .find(|running| {
+                        !running.cancelled
+                            && !running.insignificant
+                            && running.owners.contains(&object)
+                    })
+                    .map(|running| running.id)
             })
     }
     /// SPEC-014 §3.27 what a player's click finds: combat and whose turn it
@@ -954,6 +974,9 @@ impl<A: WorldAssets> WorldHost<A> {
                 let result = self.action(owner, target, action);
                 self.arriving = false;
                 if let Err(error) = result {
+                    if action == ObjectAction::Talk {
+                        self.talk_end = Some(TalkEnd::Failed(error.to_string()));
+                    }
                     self.world.diagnostic(error.to_string());
                 }
             }

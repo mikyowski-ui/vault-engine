@@ -3764,6 +3764,27 @@ critters ends in a few hundred ticks; the session's playback comes back after it
 `won` needs every foe dead, counting all members of a team that went for the player,
 even ones that never joined the combat; otherwise the result is `ended`.
 
+A replay logs what became of each `bot` record on stderr (SPEC-021 section 3.16), at
+`RUST_LOG`'s default level. Every record gets one `bot outcome` line, and every accepted
+`walk` or `talk` a second one, `bot approach ended`, when it ends. The `fields` of
+those lines:
+
+```json
+{"message":"bot outcome","command_id":2,"op":"walk","outcome":"done"}
+{"message":"bot approach ended","command_id":2,"op":"walk","goal":19500,"result":"arrived","hex":19500,"elevation":0,"map":"CAMPA.SAV"}
+{"message":"bot outcome","command_id":203,"op":"interact","verb":"talk","outcome":"refused","reason":"object 9999 is gone"}
+```
+
+- `outcome` is `done` (accepted), `refused` or `error`, the last two with a `reason`.
+- A walk's `result` is `arrived` or `stopped` (anywhere short of the goal).
+- A talk's is `dialogue`, `no_dialogue`, `woke`, `cannot_get_there` or `failed`.
+- Either can be `interrupted`, `left_map` or `unfinished` (the log ended first).
+- `hex`, `elevation` and `map` are where the player is when the line is written.
+
+A `bot` record cannot act on a hidden object, as a mouse cannot: attacking it, any
+`interact`, and using an item or skill on it are refused with `object <id> is hidden`.
+The bot itself skips hidden objects.
+
 A log can also save and load (SPEC-021 section 3.14), so a long played run can be
 cut at a branch point and later runs can start there:
 
