@@ -212,6 +212,22 @@ pub enum BotOutcome {
     NeedsShell,
 }
 
+/// How a talk the player began has ended (SPEC-021 §3.16).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TalkEnd {
+    /// A dialogue opened.
+    Dialogue,
+    /// The target's script answered the talk and opened no dialogue.
+    NoDialogue,
+    /// The target was asleep, and the talk woke it.
+    Woke,
+    /// `misc.msg` 2000: after its approach the player is still too far
+    /// away, or has no clear line.
+    CannotGetThere,
+    /// The talk was refused where the approach ended.
+    Failed(String),
+}
+
 /// The screen in front, as far as the bot cares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum BotScreen {
@@ -1367,6 +1383,7 @@ impl AutoplayAgent {
                     && object.owner.is_none()
                     && object.raw.hex.is_some()
                     && object.raw.elevation == elevation
+                    && !unseen(object)
             })
             .filter_map(|(reference, object)| {
                 let goal = goal(object, reference)?;
@@ -2373,6 +2390,12 @@ fn is_critter(object: &WorldObject) -> bool {
     Fid(object.raw.art_id).category() == 1
 }
 
+/// Whether this object lies on the map hidden: it is not drawn, so a player
+/// cannot click it. (A held item is reached through its holder's window.)
+fn unseen(object: &WorldObject) -> bool {
+    object.owner.is_none() && object.raw.flags.contains(BasicFlags::HIDDEN)
+}
+
 /// Whether the bot wants this item from the ground. A fuse the bot lit stays
 /// where it is.
 fn wanted(object: &WorldObject) -> bool {
@@ -2729,7 +2752,9 @@ fn pick_target<A: WorldAssets>(host: &WorldHost<A>) -> Option<ObjectRef> {
         .iter()
         .take(combat.active)
         .copied()
-        .filter(|critter| hostile_to_player(world, *critter))
+        .filter(|critter| {
+            hostile_to_player(world, *critter) && !world.get(*critter).is_some_and(unseen)
+        })
         .min_by_key(|critter| {
             let object = world.get(*critter);
             (
@@ -3019,6 +3044,19 @@ impl<A: WorldAssets> WorldHost<A> {
         self.world.reference_for_id(id)
     }
 
+    /// The object `raw.id` names, for an action a player's click would aim.
+    /// SPEC-021 §3.16 `[Must-match]`: a hidden object on the map is not
+    /// drawn, so no click reaches it, and the action is refused.
+    fn bot_target(&self, id: u32) -> Result<ObjectRef, BotOutcome> {
+        let target = self
+            .bot_object(id)
+            .ok_or_else(|| BotOutcome::Refused(format!("object {id} is gone")))?;
+        if target != self.world.player && self.world.get(target).is_some_and(unseen) {
+            return Err(BotOutcome::Refused(format!("object {id} is hidden")));
+        }
+        Ok(target)
+    }
+
     /// The player's own carried item `raw.id` names.
     fn bot_carried(&self, id: u32) -> Option<ObjectRef> {
         self.bot_object(id).filter(|item| {
@@ -3055,8 +3093,10 @@ impl<A: WorldAssets> WorldHost<A> {
         place: Option<u8>,
     ) -> Result<BotOutcome, WorldError> {
         let player = self.world.player;
-        let Some(target) = self.bot_object(id).filter(|target| *target != player) else {
-            return refused(format!("object {id} is gone"));
+        let target = match self.bot_target(id) {
+            Ok(target) if target != player => target,
+            Ok(_) => return refused("the player does not attack itself"),
+            Err(refusal) => return Ok(refusal),
         };
         if self
             .world
@@ -3138,8 +3178,9 @@ impl<A: WorldAssets> WorldHost<A> {
         let Some(item) = self.bot_carried(id) else {
             return refused(format!("the player carries no object {id}"));
         };
-        let Some(target) = self.bot_object(target) else {
-            return refused(format!("object {target} is gone"));
+        let target = match self.bot_target(target) {
+            Ok(target) => target,
+            Err(refusal) => return Ok(refusal),
         };
         let usable = self
             .world
@@ -3160,8 +3201,9 @@ impl<A: WorldAssets> WorldHost<A> {
     }
 
     fn bot_use_skill(&mut self, index: i32, target: u32) -> Result<BotOutcome, WorldError> {
-        let Some(target) = self.bot_object(target) else {
-            return refused(format!("object {target} is gone"));
+        let target = match self.bot_target(target) {
+            Ok(target) => target,
+            Err(refusal) => return Ok(refusal),
         };
         if !(0..18).contains(&index) {
             return refused(format!("skill {index} does not exist"));
@@ -3178,8 +3220,9 @@ impl<A: WorldAssets> WorldHost<A> {
     }
 
     fn bot_interact(&mut self, id: u32, verb: BotVerb) -> Result<BotOutcome, WorldError> {
-        let Some(target) = self.bot_object(id) else {
-            return refused(format!("object {id} is gone"));
+        let target = match self.bot_target(id) {
+            Ok(target) => target,
+            Err(refusal) => return Ok(refusal),
         };
         let action = match verb {
             BotVerb::Use => ObjectAction::Use,

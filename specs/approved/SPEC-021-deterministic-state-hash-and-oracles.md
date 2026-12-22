@@ -1,6 +1,6 @@
 # SPEC-021: Deterministic State Hash, Combat Sub-Hash, and Trace Oracles
 
-**Status:** approved by the Spec-Author sub-agent (Team A), 2026-10-27, under AGENTS.md "Spec Authoring (Team A)". Revision 4 (Team A, 2026-10-30), with a prose correction of the same day; Revision 5 (owner brief, implemented 2026-12-16); Revision 6 (owner brief addendum, implemented 2026-12-16); Revision 7 (owner instruction, implementing side, 2026-12-20); Revision 8 (owner brief "sleeping critters", implementing side, 2026-12-20); Revision 9 (owner brief "five mod-scripting gaps", implementing side, 2026-12-20); Revision 10 (owner decision on the same brief's large-battle findings, implementing side, 2026-12-20); see "Revision history".
+**Status:** approved by the Spec-Author sub-agent (Team A), 2026-10-27, under AGENTS.md "Spec Authoring (Team A)". Revision 4 (Team A, 2026-10-30), with a prose correction of the same day; Revision 5 (owner brief, implemented 2026-12-16); Revision 6 (owner brief addendum, implemented 2026-12-16); Revision 7 (owner instruction, implementing side, 2026-12-20); Revision 8 (owner brief "sleeping critters", implementing side, 2026-12-20); Revision 9 (owner brief "five mod-scripting gaps", implementing side, 2026-12-20); Revision 10 (owner decision on the same brief's large-battle findings, implementing side, 2026-12-20); Revision 11 (owner's engine report, request B, implementing side, 2026-12-21); see "Revision history".
 
 **Provenance.** Author: the Spec-Author sub-agent (Team A), 2026-10-27.
 Sources:
@@ -209,6 +209,14 @@ from the written files alone (section 7).
   Decisions D-74 to D-76. No state-hash part changes; a log with a `fight`
   command may report different ticks, rounds and results and so a different
   digest, and a log without one is unchanged.
+- **Revision 11 (2026-12-21).** The replay reports what became of its `bot`
+  records, in log lines, and a `bot` record no longer reaches a hidden object
+  (section 3.16). Provenance: the implementing side, 2026-12-21, the owner's
+  engine report of 2026-12-21, request B. Sources: the project's own approved
+  specs and the report. It holds no source path, no 40-character hash and no
+  code listing. Decisions D-77 to D-81. No stream format, magic, vector,
+  golden or report key changes. A log that acted on a hidden object may now
+  give a different digest; any other log is unchanged. Test T23.
 
 ## Clean-Room Rules for Research Agents
 - Document ONLY binary layouts (byte offsets, endianness, data types), mathematical formulas, state transitions, and observable behavior.
@@ -1325,6 +1333,64 @@ row per record in log order: `command_id`, `object` and `sleeping` (a
 boolean). A log without the records prints no `checks` key, so its output is
 unchanged (D-70).
 
+### 3.16 What a Replay Says About Its `bot` Records (Revision 11)
+
+A refused `bot` record leaves the world as it stood, and the replay goes on.
+Until Revision 11 nothing said so, and nothing said how an accepted walk or
+talk ended.
+
+**The outcome line.** `[Must-match]` Every `bot` record a replay applies gives
+exactly one log line, `bot outcome`, at level `INFO`, with:
+
+| Field | Value |
+| --- | --- |
+| `command_id` | The record's identifier |
+| `op` | The action's `op`, as the log writes it |
+| `verb` | An `interact` action's verb; absent otherwise |
+| `outcome` | `done`; `refused`: the rules said no and nothing changed; `error`: the world failed while carrying it out |
+| `reason` | Why it was refused or failed; absent for `done` |
+
+`done` says that the action was accepted, not that it led anywhere. A record
+applied while the session shows no world is `refused`. A `fight` record is
+`done` once the command returns, whatever its result (D-78).
+
+**The end line.** `[Must-match]` Every `walk`, and every `interact` with the
+verb `talk`, whose outcome is `done` gives exactly one more line, `bot approach
+ended`, when it ends: `command_id`, `op` (`walk` or `talk`), `goal` (a walk's
+hex) or `target` (a talk's critter), `result`, `reason` (only with `failed`),
+and `hex`, `elevation` and `map`, where the player is when the line is written.
+`map` is the map's saved name, such as `CAMPA.SAV`.
+
+| `result` | Meaning |
+| --- | --- |
+| `arrived` | Walk: the player is on the goal hex |
+| `stopped` | Walk: over anywhere else (no route, blocked, out of action points, stopped by combat or a script) |
+| `dialogue` | Talk: a dialogue is open |
+| `no_dialogue` | Talk: the talk procedure ran and opened none (such as a floating line) |
+| `woke` | Talk: the critter was asleep and woke (SPEC-024a) |
+| `cannot_get_there` | Talk: `misc.msg` 2000, SPEC-007 section 3.11.3 |
+| `failed` | Talk: refused where the approach ended, with the `reason` |
+| `interrupted` | Another action took the player over first; or a talk whose approach was cut off |
+| `left_map` | The player left the map first, such as by an exit grid |
+| `unfinished` | The log ended first |
+
+A walk or talk that needs no approach ends within its own record, so its two
+lines are adjacent. When a record cuts an earlier walk or talk off, the earlier
+one's end line comes first. The end of an approach is looked for after every
+record and every frame, a `fight` command's included.
+
+**Hidden objects.** `[Must-match]` A hidden object on the map (SPEC-003's
+hidden flag) is not drawn, and no click finds it. An `attack`, `interact` (every
+verb), `use_item_on` or `use_skill` that names one is refused with `object <id>
+is hidden`, and changes nothing. The player itself and held objects are exempt.
+The test is made as the record applies: a critter hidden while the player is on
+the way to it is treated as for a mouse click (D-80). The autoplay agent neither
+seeks nor attacks what this rule refuses (D-81).
+
+**Effects.** `[Must-match]` The lines are log lines only. The JSON report, the
+world, its hashes, the random generator, the checkpoint stream and the digest
+are the same whatever the log level.
+
 ## 4. Required Tests
 
 The implementer writes at least these tests. They use synthetic data only.
@@ -1472,6 +1538,14 @@ The implementer writes at least these tests. They use synthetic data only.
   stream and hash as before; setting one appends exactly section 2.10's bytes
   and changes `state_hash` but not `combat_hash`; clearing it restores both;
   a slot saved with markers loads them, and so the same `MARK` part.
+- **T23. Outcome lines (revision 11).** On the synthetic campaign's first map:
+  a walk that arrives, stops short, is cut off, leaves the map and is still
+  under way at the log's end each give their one end line; so do a near talk, a
+  far one, one whose critter moved off (`cannot_get_there`) and one cut off; a
+  refused record, a `fight` and a screen action give one outcome line each; all
+  seven actions on a hidden critter are refused and leave `state_hash` as it
+  was. Through the binary: the lines' fields, and a report that is the same at
+  a log level that hides them.
 
 ## 5. Synthetic Test Fixtures (Hex / Text)
 
@@ -2408,6 +2482,25 @@ all three changes; how each is drawn is the implementing side's.
   still hostile itself; its teammates become hostile only when one of them
   goes for the player.
 
+Revision 11 adds these decisions, from the owner's engine report of
+2026-12-21, request B.
+
+- **D-77 (owner instruction).** The outcomes are log lines, not report rows,
+  and change no state or digest.
+- **D-78 (implementing-side default).** A `fight` record gets an outcome line
+  like every other, so that the count of outcome lines is the count of `bot`
+  records. Its result stays in its own line and report row.
+- **D-79 (implementing-side default).** Only walks and talks get an end line,
+  as the report asks. Other actions that walk first (use, pick up, use an item
+  or skill on something) can also end in `misc.msg` 2000; their lines are left
+  for when they are asked for.
+- **D-80 (owner instruction, with an implementing-side reading).** "Refuse to
+  interact with a hidden object" covers every action that names a target a
+  mouse would point at, `attack` and `look` included. It is tested once, as the
+  record applies, because a mouse click is too.
+- **D-81 (implementing-side default).** The agent skips hidden objects, since
+  it would otherwise spend its tries on actions that are always refused.
+
 ## 7. Clean-Room Verification Checklist
 
 - [x] Zero C/C++ code snippets or struct definitions included.
@@ -2450,6 +2543,9 @@ all three changes; how each is drawn is the implementing side's.
   "five mod-scripting gaps (after Engine Wave 2B-6)", item 5, and the
   owner's decision. No implementation-source path, no 40-character
   hexadecimal string and no code listing.
+- [x] Revision 11: written by the implementing side from the owner's engine
+  report of 2026-12-21, request B. No implementation-source path, no
+  40-character hexadecimal string and no code listing.
 - [x] Revision 3: the four art files were written by a throwaway script from
   SPEC-001 section 2.2's header layout and section 2.3's frame record. A
   second, separate script read only the written files. It decoded each by

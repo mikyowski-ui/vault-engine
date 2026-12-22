@@ -1,6 +1,7 @@
 use crate::{
     ObjectAction, ObjectRef, Perk, ScriptEvent, WorldEffect, WorldError, WorldRules, WorldState,
     assets::WorldAssets,
+    autoplay::TalkEnd,
     dialogue::{DialogueText, HeadDefinition, Mood, TalkingHead, npc_reaction},
     host_sfall::UseHook,
     library::LibraryState,
@@ -157,6 +158,10 @@ pub struct WorldHost<A: WorldAssets = Box<dyn WorldAssets>> {
     /// An interaction's approach has just ended: its action runs as the
     /// sequence's proximity step (SPEC-013 §3.2), not a new approach.
     pub(crate) arriving: bool,
+    /// SPEC-021 §3.16 how the player's latest talk action ended, for a
+    /// replay's log ([`Self::take_talk_end`]). It decides nothing, and is
+    /// neither saved nor hashed.
+    pub(crate) talk_end: Option<TalkEnd>,
     /// A script's `use_obj` request (SPEC-005 0x80DB) is being made: the
     /// use it starts is not the player's own ([`crate::doors`]).
     pub(crate) script_action: bool,
@@ -432,6 +437,7 @@ impl<A: WorldAssets> WorldHost<A> {
             transition_world_map: false,
             presentation: None,
             arriving: false,
+            talk_end: None,
             script_action: false,
             last_push: None,
             pending_dialogue: None,
@@ -2248,9 +2254,19 @@ impl<A: WorldAssets> WorldHost<A> {
             // cannot get there.") and the talk ends.
             if far || blocked {
                 self.print_game("misc.msg", 2000, &[]);
+                self.talk_end = Some(TalkEnd::CannotGetThere);
                 return Ok(());
             }
-            return self.enter_dialogue(actor, target);
+            let wakes = self.world.is_sleeping(target) && !self.sleeper_takes_talk(target);
+            self.enter_dialogue(actor, target)?;
+            self.talk_end = Some(if self.world.dialogue.open {
+                TalkEnd::Dialogue
+            } else if wakes {
+                TalkEnd::Woke
+            } else {
+                TalkEnd::NoDialogue
+            });
+            return Ok(());
         }
         // SPEC-019 §3.6: Fallout 2's Push takes the talk approach, then
         // pushes on arrival.
@@ -2430,6 +2446,11 @@ impl<A: WorldAssets> WorldHost<A> {
             self.world.emit(WorldEffect::Message(text.into_bytes()));
         }
         self.drain_requests()
+    }
+    /// How the player's latest talk action ended, once; `None` while its
+    /// approach runs, or when it was cut short.
+    pub fn take_talk_end(&mut self) -> Option<TalkEnd> {
+        self.talk_end.take()
     }
     /// SPEC-006 §3.8 dialogue entry with `target`: refused in combat or
     /// for a target without a script; an ordinary target must also be

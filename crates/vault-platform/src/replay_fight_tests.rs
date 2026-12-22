@@ -7,7 +7,7 @@ use crate::{
 };
 use vault_core::{
     GameProfile, ObjectRef,
-    autoplay::{BotOutcome, hostile_to_player},
+    autoplay::{BotAction, BotOutcome, hostile_to_player},
     critical::hit_mode,
     world::WorldState,
 };

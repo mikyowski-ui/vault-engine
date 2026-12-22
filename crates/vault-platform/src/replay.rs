@@ -49,7 +49,6 @@ use sha2::{Digest, Sha256};
 use std::{io::BufRead, path::PathBuf};
 use vault_core::{
     CommandId,
-    autoplay::BotAction,
     checkpoints::{CheckpointFailure, CheckpointStream, ExpectedStream},
     host_save::SaveInfo,
     movie::MoviePolicy,
@@ -249,6 +248,11 @@ pub struct Replay {
     saves: Vec<SaveReport>,
     /// SPEC-021 Revision 8 §3.15: the `check` rows.
     checks: Vec<CheckReport>,
+    /// SPEC-021 Revision 11 §3.16: the accepted walk or talk under way.
+    approach: Option<outcomes::Approach>,
+    /// The lines logged about the `bot` records.
+    #[cfg(test)]
+    bot_lines: Vec<outcomes::BotLine>,
     /// `--replay-saves`: the save root the session's slots live in; `None`:
     /// the in-memory store (for the failure messages only).
     saves_dir: Option<PathBuf>,
@@ -310,6 +314,9 @@ impl Replay {
             fights: Vec::new(),
             saves: Vec::new(),
             checks: Vec::new(),
+            approach: None,
+            #[cfg(test)]
+            bot_lines: Vec::new(),
             saves_dir: None,
             #[cfg(test)]
             fight_hook: None,
@@ -454,6 +461,7 @@ impl Replay {
                     Record::Slot { kind, slot } => self.slot_record(kind, slot)?,
                     Record::Check { sleeping, expect } => self.check_record(sleeping, expect)?,
                 }
+                self.follow_approach();
                 self.commands += 1;
                 if !timed && !self.stopped {
                     self.checkpoint(self.commands)?;
@@ -519,6 +527,12 @@ impl Replay {
     /// the order its simulated frames always had.
     fn frame(&mut self, now: u64, timed: bool) -> AppResult<()> {
         self.now = now;
+        let stepped = self.step_frame(now, timed);
+        self.follow_approach();
+        stepped
+    }
+    /// [`Self::frame`]'s work.
+    fn step_frame(&mut self, now: u64, timed: bool) -> AppResult<()> {
         if !timed {
             let changed = self.session.tick(now)?;
             if changed {
@@ -797,22 +811,7 @@ impl Replay {
                     }
                 }
             }
-            InputCommand::Bot {
-                action:
-                    BotAction::Fight {
-                        max_ticks,
-                        wait_for_combat,
-                    },
-            } => self.fight(
-                max_ticks.unwrap_or(BotAction::FIGHT_MAX_TICKS),
-                wait_for_combat.unwrap_or(BotAction::FIGHT_WAIT_FOR_COMBAT),
-            )?,
-            InputCommand::Bot { action } => {
-                if let Some(world) = interactive_world(&mut self.session) {
-                    // A refusal is part of the run: the world stands as it did.
-                    let _ = world.apply_bot(&action);
-                }
-            }
+            InputCommand::Bot { action } => self.bot_record(&action)?,
             InputCommand::Autoplay { on } => {
                 if let Some(world) = interactive_world(&mut self.session) {
                     world.replay_autoplay(on)?;
@@ -840,6 +839,7 @@ impl Replay {
     /// same three, or one empty part); the pointer art is not covered. The
     /// PPM is then the world canvas.
     pub fn finish(mut self, frame: Option<&std::path::Path>) -> AppResult<ReplayReport> {
+        self.abandon_approach();
         self.close_checkpoints()?;
         let mut digest = Sha256::new();
         let mut part = |bytes: &[u8]| {
@@ -1002,6 +1002,12 @@ use fight::FightResult;
 #[cfg(test)]
 #[path = "replay_fight_tests.rs"]
 mod fight_tests;
+
+#[path = "replay_outcomes.rs"]
+mod outcomes;
+#[cfg(test)]
+#[path = "replay_outcomes_tests.rs"]
+mod outcomes_tests;
 
 #[path = "replay_saves.rs"]
 mod saves;
