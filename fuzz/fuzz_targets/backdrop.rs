@@ -12,7 +12,24 @@ fn index(compression: u8, under: bool) -> BackdropIndex {
     bytes.push(compression);
     bytes.extend_from_slice(&[0, 64, 0, 0, 0, 0, 0, 0]);
     bytes.extend_from_slice(&[0; 8]);
-    bytes.extend_from_slice(&[1, 7 | (u8::from(under) << 3), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    bytes.extend_from_slice(&[
+        1,
+        7 | (u8::from(under) << 3),
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+    ]);
     bytes.extend_from_slice(&[0, 0, 0, 70, 0, 0, 0, 3, 0, 2, 0, 1, 0, 0, 0, 0]);
     bytes.extend_from_slice(&[1, 1]);
     BackdropIndex::parse(&bytes).expect("fixed index")

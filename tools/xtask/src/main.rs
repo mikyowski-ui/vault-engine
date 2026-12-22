@@ -21,7 +21,8 @@ struct Args {
 #[derive(Subcommand)]
 enum Task {
     /// Run all engineering gates from AGENTS.md (clippy and tests with
-    /// `--locked`, then the wasm32 compile gate).
+    /// `--locked`, then the wasm32 compile gate and the fuzz targets' format
+    /// and build checks).
     Check,
     /// SPEC-023 §3.17: compile the portable crates for
     /// `wasm32-unknown-unknown`, with no download. Where the target is
@@ -130,10 +131,41 @@ fn check() -> Result<(), Box<dyn Error>> {
             return Err(format!("cargo {} failed: {status}", args.join(" ")).into());
         }
     }
-    match wasm_check::run(root, &cargo)? {
-        0 => Ok(()),
-        _ => Err("the wasm32 compile gate failed".into()),
+    if wasm_check::run(root, &cargo)? != 0 {
+        return Err("the wasm32 compile gate failed".into());
     }
+    fuzz_check(root, &cargo)
+}
+
+/// CI's `fuzz-check` job: `fuzz/` is its own workspace, so neither the
+/// format gate nor the lints of this one reach its targets.
+fn fuzz_check(root: &Path, cargo: &std::ffi::OsStr) -> Result<(), Box<dyn Error>> {
+    let mut targets = std::fs::read_dir(root.join("fuzz/fuzz_targets"))?
+        .map(|entry| entry.map(|entry| entry.path()))
+        .collect::<Result<Vec<_>, _>>()?;
+    targets.retain(|path| path.extension().is_some_and(|extension| extension == "rs"));
+    targets.sort();
+    let rustfmt = std::env::var_os("RUSTFMT").unwrap_or_else(|| "rustfmt".into());
+    let status = Command::new(rustfmt)
+        .args(["--edition", "2024", "--check"])
+        .args(&targets)
+        .current_dir(root)
+        .status()?;
+    if !status.success() {
+        return Err(format!("the fuzz targets' format check failed: {status}").into());
+    }
+    let build = [
+        "check",
+        "--manifest-path",
+        "fuzz/Cargo.toml",
+        "--bins",
+        "--locked",
+    ];
+    let status = Command::new(cargo).args(build).current_dir(root).status()?;
+    if !status.success() {
+        return Err(format!("cargo {} failed: {status}", build.join(" ")).into());
+    }
+    Ok(())
 }
 
 /// The exit of a task whose closing line says how it went, so the status is

@@ -42,8 +42,9 @@ This Cargo workspace has 10 packages: 7 core crates, 1 dev-only fixture crate an
 10. `tools/asset-audit`: local corpus counts, format validation and audits.
 
 ## Engineering Gates
-Every PR must pass (`cargo xtask check` runs all four):
+Every PR must pass (`cargo xtask check` runs them all):
 - `cargo fmt --all -- --check`
 - `cargo clippy --workspace --all-targets --locked -- -D warnings`
 - `cargo test --workspace --locked`
 - `cargo xtask wasm-check`: `vault-vm`, `vault-formats`, `vault-guidance` and `vault-core` compile for `wasm32-unknown-unknown` (SPEC-023 §3.17). Where the target is missing it skips with a stated line and checks them on the host; `VAULT_REQUIRE_WASM=1`, set in CI, makes a missing target a failure.
+- the fuzz targets, whose workspace the first gates do not reach: `rustfmt --edition 2024 --check fuzz/fuzz_targets/*.rs` and `cargo check --manifest-path fuzz/Cargo.toml --bins --locked`.
