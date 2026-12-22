@@ -131,7 +131,7 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 # The portable crates compile for the browser target:
 cargo xtask wasm-check
-# Run all four gates:
+# Run all the gates (the fuzz targets' format and build checks too):
 cargo xtask check
 ```
 

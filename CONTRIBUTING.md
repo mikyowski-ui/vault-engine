@@ -58,9 +58,12 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 cargo xtask wasm-check
+rustfmt --edition 2024 --check fuzz/fuzz_targets/*.rs
+cargo check --manifest-path fuzz/Cargo.toml --bins --locked
 ```
 
-`cargo xtask check` runs all four. `--locked` makes Cargo fail instead of
+`cargo xtask check` runs them all. The last two cover `fuzz/`, a workspace of
+its own that `cargo fmt --all` does not reach. `--locked` makes Cargo fail instead of
 changing `Cargo.lock`; commit lockfile changes deliberately.
 
 `cargo xtask wasm-check` compiles `vault-vm`, `vault-formats`,
@@ -75,7 +78,7 @@ Windows and macOS, and runs the `cargo audit` and `cargo deny` dependency
 checks over both `Cargo.lock` and `fuzz/Cargo.lock`. A new dependency must pass
 both and use a license allowed by `deny.toml`.
 
-CI also runs `cargo xtask clean-room-check`, which is separate from the four
+CI also runs `cargo xtask clean-room-check`, which is separate from those
 gates. It scans `specs/`, `oracle/` and `docs/` for 40-character hexadecimal
 strings, foreign `src/` paths and C code fences, and prints each hit as
 `file:line: kind`. In `specs/` and `oracle/`, any `src/` path is a hit. In
