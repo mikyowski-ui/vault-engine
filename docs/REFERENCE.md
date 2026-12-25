@@ -377,52 +377,54 @@ by `--game-profile` (else the first found) active. Command-line flags always
 win over the file. When that still names no game data that validates, the
 launcher opens instead (below).
 
-### Boot menu and Alt+L
+### Main screen
 
-SPEC-020 §2.4 to §2.6. With no game named, the engine looks for both editions
-first: each one's paths in `vault-engine.toml`, then the install locations above,
-validated as the launcher validates them. It reads directory tables only, and it
-counts the enabled layers of `mod_list` without mounting or enabling any.
+SPEC-026. A start that names nothing opens the main screen, whatever is installed;
+settings that do not parse open the launcher, which says why. A start that names
+anything skips it, so a headless or CI run is unchanged: `--game-profile`,
+`--profile`, `--launcher`, `--game`, any `--preview-*`, `--play-movie`,
+`--smoke-test`, `--replay-inputs`, `--master-dat`, `--critter-dat` or `--corpus-dir`.
+Display flags such as `--scaling` or `--preset` do not count as naming one. There is
+no `--edition` flag: `--game-profile` is that flag.
 
-| Found | What happens |
-| --- | --- |
-| Settings do not parse, or neither edition | The launcher |
-| One edition | It boots at once, with no menu |
-| Both, and `last_played` names one | A banner: `Starting Fallout 2 in 3. Press any key to switch.` |
-| Both, and no `last_played`, or any other text | The boot menu, which waits |
+**The cards** are the two games. The first button continues the last played
+playthrough, begins one, or looks for a missing game again; the second begins one, or
+opens the game-data settings. Et Tu, once set up, is a world under Fallout, and any
+other profile is a world under the game it runs on.
 
-A start that names anything skips all of this, so a headless or CI run is
-unchanged: `--game-profile`, `--launcher`, `--game`, any `--preview-*`,
-`--play-movie`, `--smoke-test`, `--replay-inputs`, `--master-dat`, `--critter-dat`
-or `--corpus-dir`. Display flags such as `--scaling` or `--preset` do not count as
-naming one. There is no `--edition` flag: `--game-profile` is that flag.
+**A playthrough** is a world, a style, sixteen rules, its mods and its own saves, in
+`playthroughs/<id>/` under the per-user data folder: `playthrough.toml` and
+`SAVEGAME/`. A profile that already has saves is listed too, and plays them where they
+are: nothing is moved. **Options** renames it, copies it with its saves, changes its
+style, rules and mods, or removes it. Removing deletes nothing: the folder moves to
+`playthroughs-removed/`, and older saves stay in their profile's folder. Play and
+Continue load the newest save, quick saves included, without the opening movies.
 
-**The boot menu** reads `Found Fallout 1 and Fallout 2. Pick one.` It has one row
-per edition, showing its enabled-mod count, or `not found` for an edition it cannot
-use. **1** or **2**, or a click, chooses at once. The arrow keys and the pointer move
-the highlight, and **Enter** chooses it. **Esc** or closing the window quits, and
-F11, Alt+Enter and Alt+S work as in the launcher. A choice sets `game` and
-`last_played` in one commit, and a boot that fails opens the launcher, showing why.
+The rules are stored but do not change the game yet; SPEC-027 will apply them.
 
-Two rows sit below the editions. `P  Preset: Vanilla` starts on the preset the next
-boot would have, after `--preset` and the manifests. **P** or a click toggles it, and
-the toggle does nothing until an edition is chosen. It then wins over the flag, the
-manifests and the settings for that boot, and `preset` joins the same commit. With no
-toggle, `preset` is not written, and at a later start a manifest can win again.
-Toggling back is no toggle.
+**Live pictures.** A card with a save shows the game playing itself, by the autoplay
+bot, from a copy of the newest save held in memory. It is silent, writes nothing, and
+stands still without the window's focus. The switch at the bottom of the screen, or
+`live_pictures = false` in `vault-engine.toml`, turns it off. A save that cannot be
+played shows a drawn scene.
 
-`S  Setup` opens the launcher on its **Paths & Mods** pill, with the highlighted
-edition in its Game row, and **S**, **Tab** or a click opens it. Choosing a mod stack
-happens there, and each profile keeps its own load order. Its Quit button reads **Back**, which returns to
-the boot menu and looks for the installs again, forgetting a toggle. Save works as it
-always does. Play counts as a choice, and also sets `last_played`.
+**Keys.** The arrows and **Tab** move, **Enter** chooses, **N** begins a playthrough,
+**Del** asks to remove one, **C** opens the rules from its page, and **Esc** goes back,
+or quits. A game or mod folder dropped on the window opens the settings with it.
+**Mods**, **Debug** and **Settings** are the launcher's pages; its Quit button reads
+**Back** there.
 
-**The banner** boots its edition after 3 seconds and writes nothing. Any key or
-mouse button stops it and opens the boot menu, Enter included. Pointer movement, a
-lone modifier and the keys above do not. Neither screen appears in a replay, a smoke
-test or a gallery capture, and neither writes to a `--record-inputs` log.
+### Alt+L
 
-**Alt+L** opens the same menu over a running session, titled `Switch game. Unsaved
+SPEC-020 §2.5. The menu has one row per edition, showing its enabled-mod count, or why
+it cannot be used. **1** or **2**, or a click, chooses at once; the arrow keys and the
+pointer move the highlight, and **Enter** chooses it. `P  Preset` toggles the preset for
+the next boot, and `S  Setup` opens the launcher on the highlighted edition, whose Quit
+button then reads **Back**. A choice sets `game` and `last_played`, and a toggled
+`preset`, in one commit. Starting the same world again keeps the playthrough's saves
+and mods.
+
+**Alt+L** opens this menu over a running session, titled `Switch game. Unsaved
 progress is lost.`, on every screen, under both presets and both editions. The game
 never receives the key and it is not logged. While the menu is open nothing runs, is
 logged or is timed, and audio holds. **Esc**, **Alt+L**, or the edition already

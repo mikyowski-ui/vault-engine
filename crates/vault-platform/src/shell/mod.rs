@@ -273,11 +273,15 @@ pub(crate) struct Shell {
     /// The `enhanced` preset's game speed (`None` under Vanilla): logged
     /// when the game starts at another speed than 1.0, and on every Alt+F.
     pub(crate) game_speed: Option<enhanced::GameSpeed>,
-    /// SPEC-020 §2.4 the pre-boot screen, or the selector over a session.
+    /// The main screen (SPEC-026 §4), or the selector over a session.
     pub(crate) boot: Option<boot::Screen>,
-    /// The settings and installs the pre-boot screens choose from.
-    pub(crate) boot_config: Option<config::Config>,
-    pub(crate) boot_found: Option<boot::Installs>,
+    /// The games playing on the main screen's cards, and the saves they play.
+    pub(crate) live: Option<launcher::home::live::Live>,
+    pub(crate) live_of: [Option<std::path::PathBuf>; 2],
+    /// Whether the cards were in view at the last tick.
+    pub(crate) live_shown: bool,
+    /// The playthrough the session is of, for a warm switch back to it.
+    pub(crate) playing: Option<boot_flow::Playing>,
     /// The session under the selector.
     pub(crate) stopped: Option<Stopped>,
     /// Buttons pressed on a boot screen: their releases stay with it.

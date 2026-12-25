@@ -201,7 +201,7 @@ impl ApplicationHandler for Shell {
             .with_title(match (&self.session, &self.launcher, &self.boot) {
                 (Some(preview), ..) => preview.title(),
                 (None, Some(launcher), _) => launcher.title(),
-                (None, None, Some(screen)) => screen.title(),
+                (None, None, Some(screen)) => screen.title().to_owned(),
                 (None, None, None) => "Vault Engine — Indexed Color Test".to_owned(),
             })
             .with_inner_size(PhysicalSize::new(width, height))
@@ -257,8 +257,8 @@ impl ApplicationHandler for Shell {
                     window.clone(),
                     size.width,
                     size.height,
-                    &screen.image(0),
-                    &launcher::palette(),
+                    &screen.image(),
+                    &screen.palette(),
                 ))?)
             } else if let Some(launcher) = &self.launcher {
                 Ok(pollster::block_on(Renderer::new_with_image(

@@ -599,6 +599,8 @@ pub struct Config {
     pub last_played: Option<String>,
     /// SPEC-020 §2.6: the hotkey toasts.
     pub hotkey_hints: Option<HotkeyHints>,
+    /// SPEC-026 §5: the main screen's cards play their saves (unset: yes).
+    pub live_pictures: Option<bool>,
     /// Keys this engine does not know, in file order: ignored, but kept
     /// so that a rewrite does not lose them.
     pub unknown: Vec<(String, Value)>,
@@ -1156,6 +1158,7 @@ impl Config {
                     format!("`hotkey_hints` is \"once\", \"always\" or \"off\", not \"{text}\"")
                 })?);
             }
+            "live_pictures" => self.live_pictures = Some(boolean(value)?),
             "camera_follow" => {
                 let text = string(value)?;
                 self.camera_follow = Some(CameraFollow::parse(&text).ok_or_else(|| {
@@ -1313,6 +1316,9 @@ impl Config {
         }
         if let Some(hints) = self.hotkey_hints {
             line("hotkey_hints", quote(hints.name()));
+        }
+        if let Some(live) = self.live_pictures {
+            line("live_pictures", live.to_string());
         }
         for (key, value) in &self.unknown {
             if !list.iter().any(|entry| entry.key == *key) {
@@ -2046,7 +2052,7 @@ impl SettingsLines {
     }
 }
 
-const KNOWN: [&str; 27] = [
+const KNOWN: [&str; 28] = [
     "master_dat",
     "critter_dat",
     "data_root",
@@ -2074,6 +2080,7 @@ const KNOWN: [&str; 27] = [
     "load_order",
     "last_played",
     "hotkey_hints",
+    "live_pictures",
 ];
 
 /// A float as TOML writes it: always with a fraction or an exponent, so it
@@ -2149,7 +2156,7 @@ fn parse_number(text: &str) -> Option<Result<(Value, &str), String>> {
 }
 
 /// A basic string with its escapes.
-fn quote(text: &str) -> String {
+pub(crate) fn quote(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
     out.push('"');
     for c in text.chars() {
@@ -2168,7 +2175,7 @@ fn quote(text: &str) -> String {
 }
 
 /// One value at the start of `text`, and the text after it.
-fn parse_value(text: &str) -> Result<(Value, &str), String> {
+pub(crate) fn parse_value(text: &str) -> Result<(Value, &str), String> {
     if let Some(rest) = text.strip_prefix('[') {
         let mut items = Vec::new();
         let mut rest = rest.trim_start();

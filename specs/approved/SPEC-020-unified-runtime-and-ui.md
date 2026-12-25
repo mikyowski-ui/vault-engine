@@ -1,6 +1,6 @@
 # SPEC-020: Unified Session Runtime and Core UI Authority
 
-**Status:** approved by the owner, 2026-10-27. Revision 1, 2026-10-27, by the coordinator at the owner's request: module paths replace file paths, two module references in the draft are corrected, and tags and a Decisions section are added. Revision 2 (Team A, 2026-11-01), on the owner's brief of the same day, adds rule 5 of section 2.1 and the gallery note in section 3. Revision 3 (Team A, 2026-11-01), on the owner's brief of the same day, adds Phase L1: sections 2.4 to 2.6. Revision 4 (Team A, 2026-11-01) adds the preset toggle, Setup and the `Hotkey hints` launcher row. Revision 5 (2026-11-01), by the implementing side as an owner instruction, on the owner's brief for Phase B, adds sections 2.7 and 2.8 and records Wave 1 to Wave 3's profiles, launcher and storage rules. See "Provenance of Revision 5". Revision 6 (2026-11-24), by the implementing side as an owner decision, on the owner's brief `docs/camera-follow-toggle.md`, adds the `Home: Center view` hint to section 2.6 and section 2.9, the camera follow controls. See "Provenance of Revision 6". Revision 7 (2026-12-01), by the implementing side as an owner decision, on the owner's brief `docs/terminal-and-note-modal.md`, adds the document and terminal reader to section 2.1's authority (rule 6) and section 2.10. See "Provenance of Revision 7". Revision 8 (2026-12-15), by the implementing side as an owner instruction, adds section 2.10.7, the character editor a script opens (SPEC-024a Revision 9).
+**Status:** approved by the owner, 2026-10-27. Revision 1, 2026-10-27, by the coordinator at the owner's request: module paths replace file paths, two module references in the draft are corrected, and tags and a Decisions section are added. Revision 2 (Team A, 2026-11-01), on the owner's brief of the same day, adds rule 5 of section 2.1 and the gallery note in section 3. Revision 3 (Team A, 2026-11-01), on the owner's brief of the same day, adds Phase L1: sections 2.4 to 2.6. Revision 4 (Team A, 2026-11-01) adds the preset toggle, Setup and the `Hotkey hints` launcher row. Revision 5 (2026-11-01), by the implementing side as an owner instruction, on the owner's brief for Phase B, adds sections 2.7 and 2.8 and records Wave 1 to Wave 3's profiles, launcher and storage rules. See "Provenance of Revision 5". Revision 6 (2026-11-24), by the implementing side as an owner decision, on the owner's brief `docs/camera-follow-toggle.md`, adds the `Home: Center view` hint to section 2.6 and section 2.9, the camera follow controls. See "Provenance of Revision 6". Revision 7 (2026-12-01), by the implementing side as an owner decision, on the owner's brief `docs/terminal-and-note-modal.md`, adds the document and terminal reader to section 2.1's authority (rule 6) and section 2.10. See "Provenance of Revision 7". Revision 8 (2026-12-15), by the implementing side as an owner instruction, adds section 2.10.7, the character editor a script opens (SPEC-024a Revision 9). Revision 9 (2026-12-24), by the implementing side as an owner decision, shows SPEC-026's main screen at a zero-argument start, in place of the pre-boot selector and the countdown banner; the selector stays for `Alt+L`.
 
 **Provenance:** drafted by the project owner on 2026-10-27 as the contract for Wave 1. Revised the same day by the coordinator. Source categories:
 
@@ -66,35 +66,28 @@ Consolidate the split execution paths in `vault_platform::game`, `vault_platform
 
 **Mod layers.** The enabled layers of the `mod_list` of the profile each edition runs under (section 2.7, Revision 5) are counted, and the selector shows the count. Discovery lists layers with `find_layers` (SPEC-023 section 3.12) but never enables or mounts one. `[Safe rule]`
 
-**What happens.** `[Must-match]`, in this order; `tests/fixtures/spec020/boot-decision.tsv` holds every combination:
+**What happens (Revision 9).** `[Must-match]`; `tests/fixtures/spec020/boot-decision.tsv` holds both rows:
 
 | Condition | Result |
 | --- | --- |
-| `vault-engine.toml` does not parse | The launcher, as today |
-| Neither edition found | The launcher, as today |
-| One edition found | That edition boots at once, as today, with no selector and no banner |
-| Both found, and `last_played` names one of them | The countdown banner |
-| Both found, and `last_played` is absent or anything else | The selector, which waits with no timeout |
+| `vault-engine.toml` does not parse | The launcher, saying why |
+| Anything else | The main screen (SPEC-026 section 4) |
 
-**Selector.** A pre-boot screen, not a game screen. It uses the launcher's font and palette and no game art, in the same 640-by-480 frame, so it works before any game data is mounted. `[Must-match]`
+Before Revision 9 this depended on what was installed: one edition booted at once, and two showed the selector or a countdown banner.
 
-- Its title is exactly `Found Fallout 1 and Fallout 2. Pick one.` Over a running session it reads `Switch game. Unsaved progress is lost.` instead. `[Must-match]`
+**Selector.** The screen `Alt+L` opens over a session (section 2.5), and since Revision 9 only that. It is not a game screen. It uses the launcher's font and palette and no game art, in the same 640-by-480 frame, so it works before any game data is mounted. `[Must-match]`
+
+- Its title is exactly `Switch game. Unsaved progress is lost.` `[Must-match]`
 - It has two rows, `1  Fallout 1` and `2  Fallout 2`, each with its enabled-mod count when above 0. A row whose edition was not found is disabled, and says `not found`. `[Must-match]`
 - `1` or `2`, or a click on a row, chooses that row at once. Up, Down, Left and Right move the highlight, and Enter chooses it. A pointer over a row highlights it. `[Must-match]`
 - The highlight starts on `last_played`, else on the `game` setting, else on Fallout 1. `[Safe rule]`
 - **Preset (Revision 4).** A row below the editions reads `P  Preset: Vanilla` or `P  Preset: Enhanced`, starting on the preset the next boot would have. `P`, or a click on the row, toggles it. A toggle is held by the selector, and takes effect only when an edition is chosen: it then wins over the settings file, manifests and `--preset` for that boot, and sets `preset` in the same commit as `game` and `last_played`. With no toggle, `preset` is not written. At a later start the usual order applies, so a manifest's `[enhanced]` key can win again. `[Must-match]`
 - **Setup (Revision 4).** A row reads `S  Setup`. `S`, `Tab`, or a click on the row opens the launcher on its `Paths & Mods` pill, with the highlighted edition in its Game row. That pill is where a mod stack is chosen. Each profile has its own load order (section 2.7, Decision D-37, which replaces D-31), and the launcher's Game row and sidebar change the profile. `[Must-match]`
 - **The launcher from Setup (Revision 4).** Its Quit button reads `Back`, and returns to the selector, which runs discovery again. Save works as it does today. Play counts as a choice, and also sets `last_played`. Over a session, the session stays stopped as section 2.5 says, Save leaves it alone, and Play goes through section 2.5's switch. `[Must-match]`
-- Esc, and a closed window, end the process when no session is running. F11, Alt+Enter and Alt+S work as in the launcher. `[Safe rule]`
+- A closed window ends the process. F11, Alt+Enter and Alt+S work as in the launcher. `[Safe rule]`
 - Choosing an edition sets `game` and `last_played` in one commit (SPEC-023 section 3.10), then boots it through the same path as the launcher's Play. A failed boot opens the launcher, showing why, as Play does today. `[Must-match]`
 
-**Countdown banner.** A pre-boot screen in the same style. `[Must-match]`
-
-- It reads `Starting Fallout 2 in 3. Press any key to switch.`, with the edition's name and the seconds left, 3, 2 then 1.
-- 3000 milliseconds of shell time after its first frame, the edition boots. It writes nothing, because `last_played` already holds that edition.
-- A key press or a mouse button stops the countdown and opens the selector. Pointer movement, a lone modifier key and the shell keys F11, Alt+Enter and Alt+S do not.
-
-**Outside the game.** The selector and the banner run before a session exists. They run no simulation, use the wall clock only for the banner, and write nothing to a `--record-inputs` log, which starts when the game does, as it does after the launcher. No replay, smoke test or gallery capture ever shows them. `[Must-match]`
+**Outside the game.** The main screen runs before a session exists, and writes nothing to a `--record-inputs` log, which starts when the game does, as it does after the launcher. The games its cards play (SPEC-026 section 5) are not that session. No replay, smoke test or gallery capture ever shows it. `[Must-match]`
 
 **After the choice.** The session runs SPEC-014 section 3.1, or SPEC-019 section 3.2, from its first step. Nothing is added to the splash, the movies or the main menu. `[Must-match]`
 
@@ -398,6 +391,12 @@ The implementing side wrote these, as an owner decision of 2026-11-24, on the ow
 | ID | Decision | Class | Why |
 | --- | --- | --- | --- |
 | D-59 | A script's character editor is held by the shell beside the screen in front, as the reader is drawn over it, rather than as a screen of its own; the new game's editor screen is reused unchanged | Implementing-side default, on the owner's instruction of 2026-12-15 | One editor screen for both paths; modal over every screen as the reader is |
+
+**Revision 9**
+
+| ID | Decision | Class | Why |
+| --- | --- | --- | --- |
+| D-60 | SPEC-026's main screen replaces the pre-boot selector and the countdown banner. It replaces D-12, D-16 and D-18 for a plain start | Owner instruction (the plan approved in December 2026) | One place to choose a game and a playthrough |
 
 ### Reader decisions (Revision 7)
 

@@ -449,18 +449,28 @@ impl MapPreview {
     /// Load the newest save, from a save screen already open. With none the
     /// screen stays, showing the empty slots.
     pub(crate) fn load_newest_slot(&mut self) {
-        if let Some(slot) = newest_slot(&self.save_root) {
-            self.load_slot(slot);
+        // Slots that are not on disk have no time: the first is taken.
+        let slot = newest_slot(&self.save_root).or_else(|| {
+            let slots = self.slot_storage().slots().unwrap_or_default();
+            slots.into_iter().next()
+        });
+        if let Some(name) = slot {
+            self.load_named_slot(&name);
         }
     }
     /// Load an occupied slot from the screen.
     fn load_slot(&mut self, slot: usize) {
+        match slot_name(slot as u8 + 1) {
+            Ok(name) => self.load_named_slot(&name),
+            Err(error) => tracing::error!(%error, "no such slot"),
+        }
+    }
+    fn load_named_slot(&mut self, name: &str) {
         let Screen::SaveLoad(screen) = &self.screen else {
             return;
         };
         let mode = screen.mode;
-        let loaded = slot_name(slot as u8 + 1).and_then(|name| self.read_game_slot(&name));
-        match loaded {
+        match self.read_game_slot(name) {
             Ok(()) => {
                 self.close_save_screen();
                 self.return_to_map();
@@ -676,16 +686,19 @@ mod parity_tests;
 
 /// The slot, from 0, whose `SAVE.DAT` under `root` was written last; of equals
 /// the first.
-fn newest_slot(root: &std::path::Path) -> Option<usize> {
-    (0..vault_core::ui::saveload::SLOTS)
-        .filter_map(|slot| {
-            let name = slot_name(slot as u8 + 1).ok()?;
-            let file = root.join("SAVEGAME").join(name).join("SAVE.DAT");
+fn newest_slot(root: &std::path::Path) -> Option<String> {
+    let numbered =
+        (1..=vault_core::ui::saveload::SLOTS as u8).filter_map(|slot| slot_name(slot).ok());
+    numbered
+        .chain([vault_core::host_save::QUICK_SLOT.to_owned()])
+        .filter_map(|name| {
+            let file = root.join("SAVEGAME").join(&name).join("SAVE.DAT");
             let written = std::fs::metadata(file).ok()?.modified().ok()?;
-            Some((written, std::cmp::Reverse(slot)))
+            Some((written, name))
         })
-        .max()
-        .map(|(_, slot)| slot.0)
+        // Of two written at once, the first.
+        .reduce(|best, next| if next.0 > best.0 { next } else { best })
+        .map(|(_, name)| name)
 }
 
 #[cfg(test)]
@@ -715,8 +728,15 @@ mod newest_tests {
         write("SLOT01", 100);
         write("SLOT02", 300);
         write("SLOT05", 200);
-        assert_eq!(newest_slot(dir.path()), Some(1));
+        assert_eq!(newest_slot(dir.path()).as_deref(), Some("SLOT02"));
         write("SLOT07", 300);
-        assert_eq!(newest_slot(dir.path()), Some(1), "of equals, the first");
+        assert_eq!(
+            newest_slot(dir.path()).as_deref(),
+            Some("SLOT02"),
+            "of equals, the first"
+        );
+        // A quick save is a save too.
+        write("QUICKSAV", 301);
+        assert_eq!(newest_slot(dir.path()).as_deref(), Some("QUICKSAV"));
     }
 }

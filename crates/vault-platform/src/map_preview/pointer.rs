@@ -832,6 +832,12 @@ impl MapPreview {
         });
         limited || blocker || !cursor::inside_border(hex)
     }
+    /// Where the player's hex is in the map view, in its pixels.
+    pub(crate) fn player_in_view(&self) -> Option<[i64; 2]> {
+        let world = &self.host.world;
+        let hex = world.get(world.player)?.raw.hex?;
+        self.view.grid.hex_center(hex).ok()
+    }
     /// §3.29 Home: the view walks hex by hex toward the player under the
     /// scroll tests; the first refused step ends the walk.
     pub(crate) fn center_on_player(&mut self) {

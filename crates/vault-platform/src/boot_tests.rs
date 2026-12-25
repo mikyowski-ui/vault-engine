@@ -39,27 +39,20 @@ fn spec020_boot_decision_table() {
     let mut rows = 0;
     for row in table.lines().skip(1) {
         let cells: Vec<&str> = row.split('\t').collect();
-        let [case, parses, one, two, last, outcome, edition] = cells[..] else {
+        let [case, parses, outcome] = cells[..] else {
             panic!("{row}");
         };
-        let yes = |cell: &str| cell == "yes";
-        let game = || config::parse_game(edition).unwrap();
         let want = match outcome {
-            "selector" => Decision::Selector,
-            "banner" => Decision::Banner(game()),
-            "boot" => Decision::Start(game()),
+            "home" => Decision::Home,
             "launcher" => Decision::Launcher,
             other => panic!("{other}"),
         };
-        let last = (last != "-").then_some(last);
-        let got = decide(yes(parses), per(yes(one), yes(two)), last);
-        assert_eq!(got, want, "{case}");
+        assert_eq!(decide(parses == "yes"), want, "{case}");
         rows += 1;
     }
-    assert_eq!(rows, 17);
+    assert_eq!(rows, 2);
 }
 
-/// One install boots at once; both, on a first run, stop and ask.
 #[test]
 fn spec020_discovery_finds_each_edition_by_its_format_alone() {
     let (one, two) = installs();
@@ -72,26 +65,18 @@ fn spec020_discovery_finds_each_edition_by_its_format_alone() {
     let both = dirs(one.path(), two.path());
     let shown = found(&both);
     assert!(shown.fallout1 && shown.fallout2);
-    assert_eq!(decide(true, shown, None), Decision::Selector);
     assert!(both_found(&config, &both));
     // Each folder counts only for its own edition's format.
     let single = dirs(one.path(), one.path());
     let shown = found(&single);
     assert!(shown.fallout1 && !shown.fallout2);
-    assert_eq!(
-        decide(true, shown, None),
-        Decision::Start(GameProfile::Fallout1)
-    );
     assert!(!both_found(&config, &single));
     let single = dirs(two.path(), two.path());
     let shown = found(&single);
     assert!(!shown.fallout1 && shown.fallout2);
-    assert_eq!(
-        decide(true, shown, Some("fallout1")),
-        Decision::Start(GameProfile::Fallout2)
-    );
     let none = dirs(empty.path(), empty.path());
-    assert_eq!(decide(true, found(&none), None), Decision::Launcher);
+    let shown = found(&none);
+    assert!(!shown.fallout1 && !shown.fallout2);
 }
 
 /// A settings path is taken first, and a broken one falls back to the
@@ -262,57 +247,6 @@ fn spec020_switch_cases_on_the_selector() {
     // S6: not found.
     let mut selector = Selector::new(&Config::default(), only_first(), Some(Fallout1));
     assert_eq!(selector.handle(&key(KeyCode::Digit2)), None);
-}
-
-#[test]
-fn spec020_the_banner_counts_three_seconds_of_shell_time() {
-    let mut banner = Banner::new(GameProfile::Fallout2);
-    // The clock starts at its first frame, not at zero.
-    assert!(!banner.tick(5000));
-    assert_eq!(
-        banner.text(5000),
-        "Starting Fallout 2 in 3. Press any key to switch."
-    );
-    assert_eq!(banner.seconds(6000), 2);
-    assert_eq!(banner.seconds(6001), 2);
-    assert_eq!(banner.seconds(7000), 1);
-    assert_eq!(
-        banner.text(7999),
-        "Starting Fallout 2 in 1. Press any key to switch."
-    );
-    assert!(!banner.tick(7999));
-    assert!(banner.tick(8000));
-    assert_eq!(
-        Banner::new(GameProfile::Fallout1).text(0),
-        "Starting Fallout 1 in 3. Press any key to switch."
-    );
-    assert_eq!(
-        [banner.image(0).width(), banner.image(0).height()],
-        [640, 480]
-    );
-}
-
-#[test]
-fn spec020_the_banner_stops_for_a_key_or_a_button_only() {
-    for stops in [
-        key(KeyCode::KeyA),
-        key(KeyCode::Enter),
-        key(KeyCode::Space),
-        key(KeyCode::Escape),
-        LauncherInput::Press([-1, -1]),
-    ] {
-        assert!(Banner::stops(&stops), "{stops:?}");
-    }
-    for ignored in [
-        key(KeyCode::ShiftLeft),
-        key(KeyCode::ControlRight),
-        key(KeyCode::AltLeft),
-        key(KeyCode::SuperLeft),
-        LauncherInput::Pointer([10, 10]),
-        LauncherInput::Wheel(1.0),
-    ] {
-        assert!(!Banner::stops(&ignored), "{ignored:?}");
-    }
 }
 
 /// `game` and `last_played` go in one commit that keeps the rest of the

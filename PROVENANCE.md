@@ -378,6 +378,15 @@ Each decision is `D-W0-n`. Its tests are synthetic.
 One request was declined. It asked for a `critter_injure` flag whose only evidence was
 a disassembly of the game's scripts, and that is not a source this project may use.
 
+Playthroughs and the main screen, of 2026-12-24, were built the same way, from the
+owner's request and answers in the session and the plan the owner approved. There is no
+separate brief file. The tests use synthetic installs, saves and maps only.
+
+| Spec | Revision | What it records | Decisions |
+| --- | --- | --- | --- |
+| SPEC-026 | 1 (new) | Playthroughs and their folders, the styles and rules a player chooses, the main screen, and the cards that play a copy of a save | D-1 to D-8 |
+| SPEC-020 | 9 | A zero-argument start shows SPEC-026's main screen; the pre-boot selector and the countdown banner go (section 2.4) | D-60 |
+
 ## Research hand-off: SPEC-024b
 
 `specs/approved/SPEC-024b-sfall-opcodes-arrays-and-hooks.md` and

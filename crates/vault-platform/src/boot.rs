@@ -1,5 +1,5 @@
-//! SPEC-020 §2.4 and §2.5: which edition a zero-argument start boots, and
-//! the two pre-boot screens that ask: the selector and the countdown banner.
+//! SPEC-020 §2.4 and §2.5: what a zero-argument start shows, where each
+//! edition is installed, and the selector over a running session.
 //!
 //! Everything here is headless, as the launcher's state machine is: a screen
 //! takes one input and may answer with an action, and draws its own frame in
@@ -8,7 +8,7 @@
 //! and enables no mod. The shell wires this up, and a test drives it directly.
 use crate::{
     config::{self, Config, GAMES, GamePaths, HotkeyHints, ModList, PerGame, Preset},
-    launcher::{Empty, LauncherInput, color, font, validate},
+    launcher::{Empty, LauncherInput, color, font, home::Home, validate},
     mods,
     preview::PreviewArgs,
     session::EditionError,
@@ -25,8 +25,6 @@ use winit::keyboard::KeyCode;
 pub const PICK_TITLE: &str = "Found Fallout 1 and Fallout 2. Pick one.";
 /// The title over a running session.
 pub const SWITCH_TITLE: &str = "Switch game. Unsaved progress is lost.";
-/// How long the banner waits, in shell milliseconds.
-pub const BANNER_MS: u64 = 3000;
 /// What a row says for an edition that was not found.
 const NOT_FOUND: &str = "not found";
 
@@ -66,27 +64,21 @@ fn named(last_played: Option<&str>) -> Option<GameProfile> {
     last_played.and_then(config::parse_game)
 }
 
-/// What a zero-argument start does.
+/// What a zero-argument start shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Decision {
-    /// The launcher, as a start with no usable data has always shown.
+    /// The launcher, with what is wrong with the settings file.
     Launcher,
-    /// One edition: it boots at once.
-    Start(GameProfile),
-    Selector,
-    Banner(GameProfile),
+    /// The main screen (SPEC-026 §4), whatever is installed.
+    Home,
 }
 
-/// §2.4's table: `tests/fixtures/spec020/boot-decision.tsv` is every row.
-pub fn decide(parses: bool, found: PerGame<bool>, last_played: Option<&str>) -> Decision {
-    if !parses {
-        return Decision::Launcher;
-    }
-    match (found.fallout1, found.fallout2) {
-        (false, false) => Decision::Launcher,
-        (true, false) => Decision::Start(GameProfile::Fallout1),
-        (false, true) => Decision::Start(GameProfile::Fallout2),
-        (true, true) => named(last_played).map_or(Decision::Selector, Decision::Banner),
+/// §2.4: only settings that do not parse keep the main screen away.
+pub fn decide(parses: bool) -> Decision {
+    if parses {
+        Decision::Home
+    } else {
+        Decision::Launcher
     }
 }
 
@@ -451,91 +443,30 @@ fn frame() -> IndexedImage {
     image
 }
 
-/// The countdown banner, `Starting Fallout 2 in 3.`
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Banner {
-    pub edition: GameProfile,
-    /// The shell clock at its first frame.
-    since: Option<u64>,
-}
-
-impl Banner {
-    pub fn new(edition: GameProfile) -> Self {
-        Self {
-            edition,
-            since: None,
-        }
-    }
-    /// The whole seconds left at `now`: 3, 2 then 1.
-    pub fn seconds(&self, now: u64) -> u64 {
-        let spent = self.since.map_or(0, |since| now.saturating_sub(since));
-        BANNER_MS.saturating_sub(spent).div_ceil(1000)
-    }
-    pub fn text(&self, now: u64) -> String {
-        format!(
-            "Starting {} in {}. Press any key to switch.",
-            edition_name(self.edition),
-            self.seconds(now).max(1)
-        )
-    }
-    /// One tick: whether its time is up. The first tick is its first frame.
-    pub fn tick(&mut self, now: u64) -> bool {
-        let since = *self.since.get_or_insert(now);
-        now.saturating_sub(since) >= BANNER_MS
-    }
-    /// Whether `input` stops it. Pointer movement and a lone modifier do
-    /// not, and the shell has already kept F11, Alt+Enter and Alt+S.
-    pub fn stops(input: &LauncherInput) -> bool {
-        match input {
-            LauncherInput::Key { key, .. } => !is_modifier(*key),
-            LauncherInput::Press(_) => true,
-            _ => false,
-        }
-    }
-    pub fn image(&self, now: u64) -> IndexedImage {
-        let mut image = frame();
-        let text = self.text(now);
-        let at = [(FRAME[0] - font::width(&text)) / 2, FRAME[1] / 2 - 4];
-        font::draw(&mut image, at, &text, color::ACCENT);
-        image
-    }
-}
-
-fn is_modifier(key: KeyCode) -> bool {
-    matches!(
-        key,
-        KeyCode::ShiftLeft
-            | KeyCode::ShiftRight
-            | KeyCode::ControlLeft
-            | KeyCode::ControlRight
-            | KeyCode::AltLeft
-            | KeyCode::AltRight
-            | KeyCode::SuperLeft
-            | KeyCode::SuperRight
-            | KeyCode::CapsLock
-            | KeyCode::NumLock
-            | KeyCode::ScrollLock
-    )
-}
-
 /// The screen showing.
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Screen {
+    Home(Box<Home>),
+    /// Over a stopped session only.
     Selector(Selector),
-    Banner(Banner),
 }
 
 impl Screen {
-    pub fn image(&self, now: u64) -> IndexedImage {
+    pub fn image(&self) -> IndexedImage {
         match self {
+            Self::Home(home) => home.image(),
             Self::Selector(selector) => selector.image(),
-            Self::Banner(banner) => banner.image(now),
         }
     }
-    pub fn title(&self) -> String {
+    pub fn palette(&self) -> [[u8; 4]; 256] {
         match self {
-            Self::Selector(selector) => selector.title().to_owned(),
-            Self::Banner(banner) => format!("Vault Engine — {}", edition_name(banner.edition)),
+            Self::Home(home) => home.palette(),
+            Self::Selector(_) => crate::launcher::palette(),
+        }
+    }
+    pub fn title(&self) -> &'static str {
+        match self {
+            Self::Home(home) => home.title(),
+            Self::Selector(selector) => selector.title(),
         }
     }
 }

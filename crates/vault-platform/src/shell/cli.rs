@@ -15,7 +15,7 @@ use crate::{
 #[derive(Parser, Clone)]
 #[command(
     about = "Vault Engine desktop shell: sprite preview and the interactive world, from loose files or DAT archives",
-    long_about = "Vault Engine desktop shell: sprite preview and the interactive world, from loose files or DAT archives.\n\nWithout arguments the game starts from the data named in vault-engine.toml (beside the executable, else in the working directory). Without that file, each game's MASTER.DAT and CRITTER.DAT are looked for in the working directory and beside the executable, then Fallout 1's in ../local-corpus, ~/games/fallout1 and its Steam and GOG folders, and Fallout 2's in ~/games/fallout2 and its Steam and GOG folders; what is found is saved to vault-engine.toml. With nothing valid, the launcher opens. Command-line flags always win over the file.\n\nF11 or Alt+Enter toggles borderless fullscreen; Alt+S toggles aspect-fit and integer scaling; with the enhanced preset, Alt+V toggles the fixed and unlocked viewports, Alt+F cycles the game speed (1.0x, 1.5x, 2.0x) and Alt+C toggles the camera follow (off, smooth). Home centers the view on the player."
+    long_about = "Vault Engine desktop shell: sprite preview and the interactive world, from loose files or DAT archives.\n\nWithout arguments the main screen opens, on the data named in vault-engine.toml (beside the executable, else in the working directory). Without that file, each game's MASTER.DAT and CRITTER.DAT are looked for in the working directory and beside the executable, then Fallout 1's in ../local-corpus, ~/games/fallout1 and its Steam and GOG folders, and Fallout 2's in ~/games/fallout2 and its Steam and GOG folders; what is found is saved to vault-engine.toml. What is missing can be pointed at from the main screen. Command-line flags always win over the file.\n\nF11 or Alt+Enter toggles borderless fullscreen; Alt+S toggles aspect-fit and integer scaling; with the enhanced preset, Alt+V toggles the fixed and unlocked viewports, Alt+F cycles the game speed (1.0x, 1.5x, 2.0x) and Alt+C toggles the camera follow (off, smooth). Home centers the view on the player."
 )]
 pub(crate) struct Args {
     /// Present one frame and exit successfully (requires a desktop and GPU backend).
@@ -441,15 +441,11 @@ fn apply_headless_profile(args: &mut Args, settings: &config::Config) -> AppResu
 /// (SPEC-020 §2.3: from the command line or the launcher's Play, which
 /// differ only in `origin` and the settings), and open the audio output a
 /// world or a movie plays through.
-pub(super) fn start(
+pub(super) fn prepare(
     args: &mut Args,
     config: Option<&config::Config>,
     origin: session::SessionOrigin,
-) -> AppResult<(
-    Launch,
-    Option<session::SessionRuntime>,
-    Option<audio::Audio>,
-)> {
+) -> AppResult<Launch> {
     // A named profile is made active for this start, in a copy: nothing here
     // writes the settings.
     let chosen = config.and_then(|config| {
@@ -517,6 +513,20 @@ pub(super) fn start(
             .and_then(|config| config.sfall)
             .unwrap_or(false);
     }
+    Ok(launch)
+}
+
+/// Start what the command line, or a screen, asks for.
+pub(super) fn start(
+    args: &mut Args,
+    config: Option<&config::Config>,
+    origin: session::SessionOrigin,
+) -> AppResult<(
+    Launch,
+    Option<session::SessionRuntime>,
+    Option<audio::Audio>,
+)> {
+    let launch = prepare(args, config, origin)?;
     let mut session =
         session::SessionRuntime::start(session::SessionConfig::new(origin, args.preview.clone()))?;
     // Audio serves an interactive world or a movie; sprites need none.
@@ -545,24 +555,8 @@ fn switch_args(shown: &Args) -> Args {
 
 /// SPEC-020 §2.4 what a start does, and the installs it found: `None` for
 /// any start the command line names, which runs exactly as it always has.
-fn boot_plan(
-    args: &Args,
-    config: Option<&config::Config>,
-    parses: bool,
-    dirs: &config::PerGame<Vec<PathBuf>>,
-) -> Option<(boot::Decision, boot::Installs)> {
-    if !args.zero_argument() {
-        return None;
-    }
-    let none = config::Config::default();
-    let config = config.unwrap_or(&none);
-    let found = boot::discover(config, dirs);
-    let shown = config::PerGame {
-        fallout1: found.fallout1.is_ok(),
-        fallout2: found.fallout2.is_ok(),
-    };
-    let decision = boot::decide(parses, shown, config.last_played.as_deref());
-    Some((decision, found))
+fn boot_plan(args: &Args, parses: bool) -> Option<boot::Decision> {
+    args.zero_argument().then(|| boot::decide(parses))
 }
 
 /// The command line the launcher's Play starts from: the one it was shown
@@ -839,7 +833,6 @@ pub(crate) fn run(mut args: Args) -> AppResult<()> {
         Err(error) if bare || named_profile => (None, Some(error.to_string())),
         Err(error) => return Err(error),
     };
-    let mut config = config;
     // The desktop menu names a profile with no terminal to report to: one the
     // settings do not have is shown in the launcher.
     if let Some(name) = args.profile.take_if(|name| {
@@ -854,32 +847,9 @@ pub(crate) fn run(mut args: Args) -> AppResult<()> {
         bare = true;
         problem.get_or_insert(format!("No profile named {name} in the settings."));
     }
-    let plan = boot_plan(
-        &args,
-        config.as_ref(),
-        problem.is_none(),
-        &config::standard_data_dirs(),
-    );
-    // SPEC-020 §2.4: one edition found boots at once, whichever the
-    // settings last named. The choice is not recorded.
-    if let Some((boot::Decision::Start(game), found)) = &plan
-        && let Ok(paths) = found.get(*game)
-    {
-        let settings = config.get_or_insert_default();
-        if settings.active_game() != *game || !settings.has_game_data() {
-            settings.choose_game(*game, paths.clone());
-        }
-    }
-    let screen = plan.as_ref().and_then(|(decision, _)| match decision {
-        boot::Decision::Banner(game) => Some(boot::Screen::Banner(boot::Banner::new(*game))),
-        boot::Decision::Selector => plan.as_ref().map(|(_, found)| {
-            let none = config::Config::default();
-            let settings = config.as_ref().unwrap_or(&none);
-            boot::Screen::Selector(boot::Selector::new(settings, found.clone(), None))
-        }),
-        boot::Decision::Launcher | boot::Decision::Start(_) => None,
-    });
-    let launcher = (bare && screen.is_none())
+    // SPEC-020 §2.4: a start naming nothing shows the main screen.
+    let home = boot_plan(&args, problem.is_none()) == Some(boot::Decision::Home);
+    let launcher = (bare && !home)
         .then(|| launcher_for(&args, config.as_ref(), problem))
         .flatten();
     let input_log = InputLog::open(args.record_inputs.as_deref())?;
@@ -892,14 +862,12 @@ pub(crate) fn run(mut args: Args) -> AppResult<()> {
         switch_base: (!args.smoke_test).then(|| Box::new(switch_args(&args))),
         ..Default::default()
     };
-    if let Some(screen) = screen {
+    if home {
         let shown = resolve_launch(&mut args.clone(), config.as_ref());
         shell.scaling = shown.scaling;
         shell.touch_ui = shown.touch_ui;
-        shell.boot = Some(screen);
-        shell.boot_config = config;
-        shell.boot_found = plan.map(|(_, found)| found);
         shell.pending = Some(Box::new(args));
+        shell.open_home(config.unwrap_or_default());
     } else if let Some(launcher) = launcher {
         let shown = resolve_launch(&mut args.clone(), config.as_ref());
         shell.scaling = shown.scaling;

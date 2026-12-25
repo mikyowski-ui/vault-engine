@@ -1038,8 +1038,17 @@ impl Game {
     }
 
     pub fn tick(&mut self, now: u64) -> AppResult<bool> {
-        if self.resume_latest && matches!(self.stage, Stage::Menu { .. }) {
+        // Continue goes to the save, not through the splash and the movies.
+        let opening = matches!(
+            self.stage,
+            Stage::Splash { .. } | Stage::Movie { .. } | Stage::Menu { .. }
+        );
+        if self.resume_latest && opening {
             self.resume_latest = false;
+            self.movies.clear();
+            if !matches!(self.stage, Stage::Menu { .. }) {
+                self.enter_menu();
+            }
             self.resume_newest();
         }
         let before = std::mem::replace(&mut self.now, now);

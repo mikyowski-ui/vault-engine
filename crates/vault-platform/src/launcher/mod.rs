@@ -25,6 +25,7 @@
 //! This is engine infrastructure, not part of any specification.
 mod browse;
 pub(crate) mod font;
+pub(crate) mod home;
 pub(crate) mod validate;
 mod view;
 mod widgets;
@@ -661,6 +662,16 @@ impl Launcher {
     pub fn opened_by_selector(mut self, game: GameProfile) -> Self {
         self.from_selector = true;
         self.select_game(game);
+        self
+    }
+
+    /// Opened by the main screen, on `tab`. A path dropped there arrives here.
+    pub fn opened_by_home(mut self, tab: Tab, dropped: Option<&Path>) -> Self {
+        self.from_selector = true;
+        self.activate(Widget::Tab(tab));
+        if let Some(path) = dropped {
+            self.dropped(path);
+        }
         self
     }
 
