@@ -283,7 +283,9 @@ impl<A: WorldAssets> WorldHost<A> {
     fn instance_stat(&self, selector: u32, critter: ObjectRef) -> Option<i32> {
         let sheet = self.world.get(critter)?.character.as_ref()?;
         match selector {
-            35 => Some(self.world.hit_points(critter)?.max(0)),
+            // Flagged dead counts, whatever hit points are left.
+            35 if self.world.is_dead(critter) => Some(0),
+            35 => self.world.hit_points(critter),
             36 => Some(sheet.poison),
             37 => Some(sheet.radiation),
             _ => None,

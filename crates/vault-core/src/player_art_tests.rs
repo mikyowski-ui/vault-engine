@@ -325,12 +325,15 @@ fn spec011_get_critter_stat_reads_the_instance_values() {
         stat(&mut host, 35, npc),
         Some(vault_vm::ExternalValue::Value(Value::integer(25)))
     );
+    let dead = Some(vault_vm::ExternalValue::Value(Value::integer(0)));
+    let results = |host: &mut WorldHost<ItemAssets>, bits: u32| {
+        host.world.critter_state_mut(npc).unwrap().results.0 = bits;
+    };
+    results(&mut host, crate::critical::effect::DEAD);
+    assert_eq!(stat(&mut host, 35, npc), dead, "dead with 25 left");
+    results(&mut host, 0);
     host.damage_critter(npc, None, 60, 0).unwrap();
-    assert_eq!(
-        stat(&mut host, 35, npc),
-        Some(vault_vm::ExternalValue::Value(Value::integer(0))),
-        "dead"
-    );
+    assert_eq!(stat(&mut host, 35, npc), dead, "dead of damage");
     let sheet = host.world.player_sheet_mut().unwrap();
     (sheet.poison, sheet.radiation) = (12, 34);
     assert_eq!(
