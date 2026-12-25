@@ -21,27 +21,12 @@ use vault_fixtures::fallout2 as tables;
 fn parse(args: &[&str]) -> Args {
     Args::try_parse_from(std::iter::once("vault-platform").chain(args.iter().copied())).unwrap()
 }
-fn dirs(one: &Path, two: &Path) -> PerGame<Vec<PathBuf>> {
-    PerGame {
-        fallout1: vec![one.to_path_buf()],
-        fallout2: vec![two.to_path_buf()],
-    }
-}
-/// Two synthetic folders, one of each edition's format.
-fn folders() -> (tempfile::TempDir, tempfile::TempDir) {
-    let (one, two) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    vault_fixtures::dat::fallout1_install(one.path());
-    vault_fixtures::dat2::launcher_install(two.path(), &vault_formats::fallout2::REQUIRED_MEMBERS);
-    (one, two)
-}
 
 /// SPEC-020 §2.4: every flag that names a start bypasses the boot screens at
 /// once, so a headless or CI run is what it always was.
 #[test]
 fn spec020_a_named_start_bypasses_the_boot_screens() {
-    let (one, two) = folders();
-    let dirs = dirs(one.path(), two.path());
-    let plan = |flags: &[&str]| boot_plan(&parse(flags), None, true, &dirs);
+    let plan = |flags: &[&str]| boot_plan(&parse(flags), true);
     for flags in [
         &["--game-profile", "fallout2"][..],
         &["--launcher"],
@@ -76,26 +61,14 @@ fn spec020_a_named_start_bypasses_the_boot_screens() {
         &["--fullscreen"],
         &["--no-audio"],
     ] {
-        let (decision, _) = plan(flags).unwrap_or_else(|| panic!("{flags:?}"));
-        assert_eq!(decision, boot::Decision::Selector, "{flags:?}");
+        assert_eq!(plan(flags), Some(boot::Decision::Home), "{flags:?}");
     }
-}
-
-/// B2, B3 and B17 through the plan, from settings as a file gives them.
-#[test]
-fn spec020_a_zero_argument_start_follows_the_settings() {
-    let (one, two) = folders();
-    let dirs = dirs(one.path(), two.path());
-    let args = parse(&[]);
-    let settings = Config {
-        last_played: Some("fallout2".to_owned()),
-        ..Config::default()
-    };
-    let (decision, found) = boot_plan(&args, Some(&settings), true, &dirs).unwrap();
-    assert_eq!(decision, boot::Decision::Banner(Fallout2));
-    assert!(found.get(Fallout2).is_ok(), "the banner boots this");
-    let (decision, _) = boot_plan(&args, None, false, &dirs).unwrap();
-    assert_eq!(decision, boot::Decision::Launcher, "settings do not parse");
+    let broken = boot_plan(&parse(&[]), false);
+    assert_eq!(
+        broken,
+        Some(boot::Decision::Launcher),
+        "settings do not parse"
+    );
 }
 
 /// Only flags a zero-argument start may carry cross a warm switch.

@@ -58,11 +58,11 @@ The launcher finds your installs, or you browse to `MASTER.DAT`. It
 switches between *Fallout* and *Fallout 2*, and picks the `vanilla` or
 `enhanced` preset.
 
-With one game installed, it boots at once. With both, the **boot menu** asks
-which, and after that a 3-second banner starts the one you last played, unless
-you press a key to switch. The menu also flips between Vanilla and Enhanced with
-`P`, and `S` opens Setup, where the mod stack is chosen. Naming anything on the
-command line skips both, so scripted runs are unchanged.
+The **main screen** shows both games and every playthrough you have. Pick a game,
+choose a style, and play: each playthrough keeps its own saves and mods, and saves you
+already have are listed where they are. The cards play your newest save by themselves,
+from a copy, just for show. Naming anything on the command line skips the screen, so
+scripted runs are unchanged.
 
 **`Alt+L`** switches between *Fallout* and *Fallout 2*, or between presets, in the
 same window, without restarting. It warns first, because unsaved progress is lost, and `Esc` goes back

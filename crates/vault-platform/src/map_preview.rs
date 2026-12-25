@@ -246,7 +246,7 @@ pub struct MapPreview {
     last_hover: Option<MapHover>,
     font: Option<Arc<Font>>,
     pub selected: Option<u32>,
-    status: Vec<u8>,
+    pub(crate) status: Vec<u8>,
     choices: Vec<ChoiceHit>,
     option_scroll: usize,
     pub(crate) screen: Screen,

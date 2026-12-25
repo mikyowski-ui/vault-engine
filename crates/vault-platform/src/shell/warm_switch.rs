@@ -41,26 +41,6 @@ impl Shell {
             Some(boot::Screen::Selector(selector)) => selector.toggled(),
             _ => None,
         };
-        if self.stopped.is_none() {
-            // The chosen game's own profile, before anything starts.
-            let sfall = self.pending.as_ref().is_some_and(|args| args.preview.sfall);
-            if let Some(settings) = &self.boot_config
-                && let Err(reason) = boot::check_profile(settings, game, sfall)
-            {
-                if let Some(boot::Screen::Selector(selector)) = &mut self.boot {
-                    selector.fail(game, reason);
-                }
-                return self.refresh_boot(window);
-            }
-            let paths = self
-                .boot_found
-                .as_ref()
-                .and_then(|found| found.get(game).clone().ok());
-            if let Some(paths) = paths {
-                self.boot_edition(event_loop, window, game, paths, Some(toggle));
-            }
-            return;
-        }
         // 1. Validate first: a failure costs the running session nothing.
         let dirs = config::search_dirs();
         let settings = config::find(&dirs)
@@ -84,9 +64,8 @@ impl Shell {
         };
         // 2. Tear down. 3. Boot.
         self.end_session();
-        self.boot_config = Some(settings);
         self.pending = self.switch_base.clone();
-        self.boot_edition(event_loop, window, game, paths, Some(toggle));
+        self.boot_edition(event_loop, window, settings, (game, paths), toggle);
     }
 
     /// SPEC-020 §2.5 step 2: the session ends as at quit. Its log ends, and

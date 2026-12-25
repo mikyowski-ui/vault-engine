@@ -14,6 +14,7 @@ mod launcher;
 mod map_preview;
 mod mods;
 mod movie;
+mod playthrough;
 mod preview;
 mod replay;
 mod session;
