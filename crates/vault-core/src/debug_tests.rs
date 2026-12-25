@@ -259,6 +259,22 @@ fn teleport_requests_an_ordinary_transition() {
 }
 
 #[test]
+fn teleport_reaches_a_mods_registered_map() {
+    let mut assets = crate::test_support::TestAssets::all_art();
+    assets.map_paths.insert(100, "maps/modmap.map".into());
+    let world = WorldState::new(CharacterSheet::default(), 1).unwrap();
+    let mut host = WorldHost::new(world, assets);
+    let to = |map_number| DebugCommand::TeleportMap {
+        map_number,
+        elevation: 0,
+        tile: None,
+    };
+    host.apply_debug(&to(100)).unwrap();
+    assert_eq!(host.world.pending_transition.take().unwrap().map, 100);
+    refused(&mut host, &[to(101), to(0), to(-1)]);
+}
+
+#[test]
 fn spawned_items_join_the_player_inventory_and_heals_restore_critters() {
     let (_dir, mut host) = host();
     let player = host.world.player;

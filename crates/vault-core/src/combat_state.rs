@@ -340,6 +340,15 @@ impl<A: WorldAssets> WorldHost<A> {
         Ok(())
     }
     fn combat_script(&mut self, critter: ObjectRef, parameter: i32) -> bool {
+        self.combat_script_on(critter, parameter, 0)
+    }
+    /// SPEC-009 §3.18: `attacker` hit `victim` with nonnegative damage, so
+    /// its `combat_p_proc` runs with fixed parameter 2 and the victim as
+    /// the target. An override changes nothing: the hit has applied.
+    pub(crate) fn hit_script(&mut self, attacker: ObjectRef, victim: ObjectRef) {
+        self.combat_script_on(attacker, 2, victim);
+    }
+    fn combat_script_on(&mut self, critter: ObjectRef, parameter: i32, target: ObjectRef) -> bool {
         let Some(script) = self.world.script_for(critter) else {
             return false;
         };
@@ -347,7 +356,7 @@ impl<A: WorldAssets> WorldHost<A> {
             script,
             event: ScriptEvent::Combat,
             source: 0,
-            target: 0,
+            target,
             fixed: parameter,
             action: -1,
             only_present: true,

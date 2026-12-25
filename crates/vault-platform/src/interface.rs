@@ -277,6 +277,20 @@ impl Painter<'_> {
             .and_then(|catalog| catalog.get(id).map(|message| message.text.clone()))
             .unwrap_or_default()
     }
+    /// An info card's description. A perk's is named by its 201 + index
+    /// number, and read where the loaded `perk.msg` has it (SPEC-011 §3.22).
+    pub fn card_description(&self, (file, id): (&str, i32)) -> Vec<u8> {
+        let id = if file == "perk.msg" {
+            vault_core::stats::perk_description_id(id - 201, |id| {
+                self.assets
+                    .game_messages(file)
+                    .is_ok_and(|catalog| catalog.get(id).is_some())
+            })
+        } else {
+            id
+        };
+        self.message(file, id)
+    }
     /// SPEC-019 §2.3 a message, or its English engine string when the
     /// message is missing (with one diagnostic per message).
     pub fn message_or(&self, file: &str, id: i32, fallback: &str) -> Vec<u8> {

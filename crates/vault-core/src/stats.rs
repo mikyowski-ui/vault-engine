@@ -173,6 +173,13 @@ impl Perk {
         (self as u8) < 53
     }
 }
+/// The `perk.msg` number of a perk's description (SPEC-011 §3.22). The
+/// file says which layout it has: with a message 1101, the descriptions are
+/// at 1101 + index (Fallout 2, whose names run on past 200); without one,
+/// at 201 + index. `has` tells whether the file holds a message.
+pub fn perk_description_id(perk: i32, has: impl FnOnce(i32) -> bool) -> i32 {
+    if has(1101) { 1101 + perk } else { 201 + perk }
+}
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StatContext {
     pub ticks: u64,

@@ -119,7 +119,9 @@ impl<A: WorldAssets> WorldHost<A> {
             }
             return Ok(());
         }
-        if object.prototype.is_none() {
+        // The player object carries no prototype, and a skill used on
+        // oneself still runs (SPEC-013 §3.4).
+        if object.prototype.is_none() && target != self.world.player {
             return Ok(());
         }
         if let Some(script) = self.world.script_for(target) {

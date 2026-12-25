@@ -334,7 +334,10 @@ impl<A: WorldAssets> WorldHost<A> {
             drugs::ONSET => {
                 self.world.perk_effect(owner, perk, true);
                 if player {
-                    self.print_game("perk.msg", 201 + perk, &[]);
+                    let id = crate::stats::perk_description_id(perk, |id| {
+                        self.game_text("perk.msg", id).is_some()
+                    });
+                    self.print_game("perk.msg", id, &[]);
                 }
                 let duration = self.world.sensitivity(owner).withdrawal_ticks();
                 self.world.queue.insert(

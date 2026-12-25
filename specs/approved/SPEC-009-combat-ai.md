@@ -857,3 +857,5 @@ Verification notes: `tools/spec_lint.py` gives 0 errors. The 25 `ai.txt` packet 
 - the synthetic fixture packet names "alpha" and "guard".
 
 Update notes (2026-10-23, R1-rev4): the section 3.17 lifetime sentence points to SPEC-014 §3.46. No tag change. `tools/spec_lint.py` gives 0 errors.
+
+Update notes (2026-12-24, implementing side, on the owner's Wave 0 instruction). No map, script or engine code of the reference was read. Section 3.18's fixed parameter 2 is now sent; the rule itself is unchanged. The engine's readings, as owner decision D-W0-3: the request goes once per attack, after the recorded defender's damage and `damage_p_proc`, when the defender carries the hit flag; its target is that victim; the extra victims of a burst send none; and an override changes nothing. Vectors: a hit for 5 and a hit for 0 each give one call with parameter 2, and a miss gives none.

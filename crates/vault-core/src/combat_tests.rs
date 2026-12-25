@@ -2256,3 +2256,50 @@ fn cave_with_a_rat(script: u32) -> crate::WorldHost<TestAssets> {
     world.drop_player_script();
     crate::WorldHost::new(world, assets)
 }
+
+#[test]
+fn spec009_the_attackers_combat_script_hears_its_hits() {
+    // `combat_p_proc` with fixed parameter 2 and the victim as the target:
+    // for a hit, whatever its damage, and not for a miss.
+    let body = [
+        push(0),
+        instruction(0x80f7),
+        instruction(0x80c6),
+        push(1),
+        instruction(0x80be),
+        instruction(0x80c6),
+        crate::test_support::count(2),
+    ]
+    .concat();
+    for (flags, damage, calls) in [(effect::HIT, 5, 1), (effect::HIT, 0, 1), (0, 0, 0)] {
+        let mut world = world();
+        world.gvars = Some(vec![0; 3]);
+        let attacker = fighter(&mut world, 20102, 12, 0);
+        let victim = fighter(&mut world, 20104, 6, 0);
+        let assets = TestAssets::all_art().with_program(
+            "guard.int",
+            program(&[(b"start", Vec::new()), (b"combat_p_proc", body.clone())]),
+        );
+        let mut host = crate::WorldHost::new(world, assets);
+        let file = host.assets.programs.len() as i32 - 1;
+        let script = host.world.add_script(attacker, file, 4, 0).unwrap();
+        // The first request only loads the program (SPEC-006 §3.5).
+        host.dispatch(request(script, crate::ScriptEvent::Start))
+            .unwrap();
+        let attack = right_primary(&host.world, attacker, victim, location::TORSO, false);
+        let resolution = crate::combat::Resolution {
+            defender_flags: flags,
+            damage,
+            ..Default::default()
+        };
+        host.apply_attack(attacker, victim, &attack, &resolution)
+            .unwrap();
+        let heard = [gvar(&host, 0), gvar(&host, 1), gvar(&host, 2)];
+        let expected = if calls == 1 {
+            [2, victim as i32, 1]
+        } else {
+            [0; 3]
+        };
+        assert_eq!(heard, expected, "flags {flags:#x}, damage {damage}");
+    }
+}

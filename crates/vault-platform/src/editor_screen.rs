@@ -1207,8 +1207,7 @@ pub(crate) fn draw_card(painter: &Painter, image: &mut IndexedImage, card: &Card
         painter.text(image, 101, ColorKey::BLACK, &base, [x, 286], 614 - x);
     }
     image.fill_rect([348, 300, 266, 2], painter.color(ColorKey::BLACK));
-    let (file, id) = card.description;
-    let description = painter.message(file, id);
+    let description = painter.card_description(card.description);
     let limit = character::card_wrap(column);
     for (k, line) in wrap_words(painter, &description, limit).iter().enumerate() {
         painter.text(

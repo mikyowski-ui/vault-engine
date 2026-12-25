@@ -2320,3 +2320,33 @@ fn spec024a_rev12_a_save_without_markers_is_byte_identical() {
     assert_eq!(after.files(), before.files());
     assert_eq!(host.world.state_hash(), hash);
 }
+
+#[test]
+fn spec006_a_dismissed_companion_keeps_its_script_and_locals_on_its_map() {
+    let dir = corpus();
+    let mut host = host(dir.path());
+    host.load_map("maps/synth.map").unwrap();
+    let companion = find(&host, CRITTER, None);
+    let id = host.world.get(companion).unwrap().raw.id;
+    let sid = host.world.add_script(companion, 0, 4, 2).unwrap();
+    assert!(host.world.set_local(Some(sid), 0, 1));
+    host.world.party.insert(companion);
+    host.load_map("maps/second.map").unwrap();
+    let carried = host.world.script_for(companion).unwrap();
+    assert!(host.world.set_local(Some(carried), 0, 7));
+    // `party_remove` hands the record back to the map: its marks would
+    // keep it out of the map's saved copy.
+    assert!(host.world.leave_party(companion));
+    assert!(!host.world.leave_party(companion), "no longer a member");
+    let flags = host.world.scripts[&carried].flags;
+    assert_eq!(flags & crate::world::party_marks::BOTH, 0);
+    host.load_map("maps/synth.map").unwrap();
+    assert!(
+        host.world.reference_for_id(id).is_none(),
+        "it stayed behind"
+    );
+    host.load_map("maps/second.map").unwrap();
+    let back = host.world.reference_for_id(id).expect("it waits there");
+    let script = host.world.script_for(back).expect("with its script");
+    assert_eq!(host.world.local(Some(script), 0), 7);
+}

@@ -330,11 +330,11 @@ impl<A: WorldAssets> WorldHost<A> {
                 tile,
             } => {
                 // Map 0's transition opens the world map (SPEC-013 §3.22),
-                // so it cannot be reached by number.
-                if !(1..crate::worldmap::MAP_COUNT as i32).contains(&map_number) {
+                // so it cannot be reached by number. Any other map the
+                // assets know, a mod's registered one included, can.
+                if map_number < 1 {
                     return refuse(format!(
-                        "map {map_number} outside 1-{} (0 opens the world map)",
-                        crate::worldmap::MAP_COUNT - 1
+                        "map {map_number} is not a map to visit (0 opens the world map)"
                     ));
                 }
                 if elevation > 2 {

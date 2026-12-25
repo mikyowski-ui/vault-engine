@@ -1465,3 +1465,85 @@ fn reader_launch_refusals() {
         "{error}"
     );
 }
+
+#[test]
+fn a_layers_money_item_reaches_the_world_rules() {
+    let money = |layers: &[(&str, Files)]| {
+        let world = WorldState::new(CharacterSheet::default(), 1).unwrap();
+        WorldHost::new(world, launch(layers).unwrap())
+            .world
+            .rules
+            .money_pid()
+    };
+    let layer = vec![(
+        "vault-mod.toml".to_owned(),
+        b"name = \"Desert\"\nmoney_item = 5120\n".to_vec(),
+    )];
+    assert_eq!(money(&[]), 41);
+    assert_eq!(money(&[("desert", layer)]), 5120);
+}
+
+#[test]
+fn a_bot_walk_is_refused_while_a_reader_is_open() {
+    let mut host = host();
+    let walk = crate::autoplay::BotAction::Walk {
+        hex: 20105,
+        run: false,
+    };
+    let opened = run(&mut host, &[S(b"cell_console"), I(0), W(OPEN)], 61);
+    assert_eq!(opened.result, Ok(RunOutcome::Waiting));
+    assert_eq!(
+        host.execute_bot(&walk),
+        Ok(crate::autoplay::BotOutcome::Refused(
+            "a reader is open".into()
+        ))
+    );
+}
+
+/// SPEC-013 §3.9.1: a `pickup_p_proc` that opened a reader has not decided
+/// yet, so the loot window stays closed; one that only returns lets it open.
+#[test]
+fn the_loot_window_waits_for_a_halted_pickup_script() {
+    use crate::{fixture_state as state, world::LootRequest};
+    // `set_global_var(5, mod_reader_open("cell_console", self_obj))`.
+    let opens = [
+        state::push(5),
+        state::instruction(0x9001),
+        6_u32.to_be_bytes().to_vec(),
+        state::instruction(0x80bc),
+        state::instruction(OPEN),
+        state::instruction(SET_GLOBAL_VAR),
+    ]
+    .concat();
+    for (body, opened) in [(opens, false), (Vec::new(), true)] {
+        let mut host = host();
+        let bytes = state::program(
+            &[b"cell_console"],
+            &[
+                (b"start", state::returning(Vec::new())),
+                (b"pickup_p_proc", state::returning(body)),
+            ],
+        );
+        let program = IntProgram::parse_in(&bytes, &words(), false).unwrap();
+        let file = host.assets.programs.len() as i32;
+        host.assets.programs.push(("chest.int".into(), program));
+        let target = host.world.spawn(patched(0, 1, &[], &[]), 20101, 0).unwrap();
+        let script = host.world.add_script(target, file, 3, 0).unwrap();
+        // The first request only loads the program (SPEC-006 §3.5).
+        host.dispatch(crate::test_support::request(
+            script,
+            crate::ScriptEvent::Start,
+        ))
+        .unwrap();
+        let looter = host.world.player;
+        let session = host
+            .open_loot(LootRequest {
+                looter,
+                target,
+                steal: false,
+            })
+            .unwrap();
+        assert_eq!(session.is_some(), opened);
+        assert_eq!(host.open_reader().is_some(), !opened);
+    }
+}

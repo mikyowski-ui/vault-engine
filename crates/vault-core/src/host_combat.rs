@@ -380,6 +380,9 @@ impl<A: WorldAssets> WorldHost<A> {
                 resolution.damage,
                 resolution.defender_flags,
             )?;
+            if resolution.defender_flags & effect::HIT != 0 && resolution.damage >= 0 {
+                self.hit_script(attacker, defender);
+            }
             self.after_damage(attacker, defender, defender == intended);
             if sequenced {
                 return Ok(());

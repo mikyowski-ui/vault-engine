@@ -1305,7 +1305,7 @@ impl MapPreview {
         }
         let [rx, ry] = point(280, 55);
         image.fill_rect([rx, ry, 266, 2], painter.color(ColorKey::BLACK));
-        let text = painter.message(description.0, description.1);
+        let text = painter.card_description(description);
         let limit = character::chooser_wrap(column);
         for (k, line) in editor_screen::wrap_words(painter, &text, limit)
             .iter()

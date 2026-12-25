@@ -282,9 +282,9 @@ fn spec014_swap_hands_flips_the_hand_and_animates_the_weapon_change() {
         (fid.animation(), fid.weapon())
     };
     assert_eq!(host.world.active_hand, 1);
-    assert_eq!(art(&host), (0, 0));
-    // SPEC-014 §3.23: to the empty left hand. Nothing is shown to put
-    // away; the player returns to the standing art with code 0.
+    assert_eq!(art(&host), (0, code), "wielding shows the weapon");
+    // SPEC-014 §3.23: to the empty left hand. The weapon is put away and
+    // the player returns to the standing art with code 0.
     assert!(host.swap_hands());
     assert_eq!(host.world.active_hand, 0);
     assert_eq!(art(&host), (0, 0));

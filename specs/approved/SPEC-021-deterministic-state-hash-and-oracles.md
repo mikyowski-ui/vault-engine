@@ -2575,3 +2575,5 @@ Revision 11 adds these decisions, from the owner's engine report of
   40-character hexadecimal string, and no code listing. No engine Rust code
   and no fixture-builder code was read. The black-box runs are disclosed in the
   provenance, and their findings are labelled "measured by Team A".
+
+Update notes (2026-12-24, implementing side, on the owner's Wave 0 instruction). No map, script or engine code of the reference was read. Owner decisions, both engine extensions. D-W0-9: the logged `TeleportMap` command accepts any map number from 1 up that the assets know, a mod's registered map included; 0 is still refused. D-W0-10: the bot's `Walk` is refused with "a reader is open" while a reader is open, where before it was accepted and never moved. No hash, record or replay format changed. SPEC-009 §3.18's fixed parameter 2 now reaches scripts, so a recording with a fight in which an attacker's `combat_p_proc` acts on it can replay differently from before.

@@ -3075,6 +3075,11 @@ impl<A: WorldAssets> WorldHost<A> {
         if !(0..HEXES).contains(&hex) {
             return refused(format!("hex {hex} is off the map"));
         }
+        // SPEC-020 Revision 7: an open reader holds the world still, so the
+        // walk would register and never move.
+        if self.open_reader().is_some() {
+            return refused("a reader is open");
+        }
         if self.bot_ignored(Click::Movement) {
             return refused("the player is busy");
         }
