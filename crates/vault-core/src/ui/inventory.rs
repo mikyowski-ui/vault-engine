@@ -64,7 +64,11 @@ pub fn row_rect(row: usize) -> Rect {
 /// safe rule (SPEC-013 §3.16) the row is `trunc((y - 35) / 48)`.
 pub fn list_row([x, y]: [i32; 2]) -> Option<usize> {
     let bottom = 35 + 48 * ROWS as i32 - 1;
-    ((124..=188).contains(&x) && (35..=bottom).contains(&y)).then(|| ((y - 35) / 48) as usize)
+    if (124..=188).contains(&x) && (35..=bottom).contains(&y) {
+        Some(((y - 35) / 48) as usize)
+    } else {
+        None
+    }
 }
 
 /// Where a drag ends, tested in this order.

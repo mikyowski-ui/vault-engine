@@ -251,6 +251,22 @@ impl WorldState {
             }
         }
     }
+    /// `party_remove` (SPEC-005 `0x8125`): `member` leaves the party, and
+    /// its script record loses the party marks. The record then belongs to
+    /// the map again, saved and restored with it; a record that kept them
+    /// would be dropped with the map, and the critter's script with it.
+    /// Returns whether it was a member.
+    pub(crate) fn leave_party(&mut self, member: ObjectRef) -> bool {
+        let left = self.party.remove(&member);
+        if left
+            && member != self.player
+            && let Some(sid) = self.script_for(member)
+            && let Some(script) = self.scripts.get_mut(&sid)
+        {
+            script.flags &= !party_marks::BOTH;
+        }
+        left
+    }
     /// SPEC-006 §3.5 leaving a map (step 1): each party member's record and
     /// local values are copied, its marks cleared, and the instance removed
     /// in the ordinary way, cancelling its owner's script timers. The

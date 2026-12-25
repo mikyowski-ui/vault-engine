@@ -171,7 +171,9 @@ impl<A: WorldAssets> WorldHost<A> {
                 action: -1,
                 only_present: false,
             })?;
-            if result.overridden {
+            // A procedure still running (it opened a dialogue or a reader)
+            // has not decided yet, so the window stays closed.
+            if result.pending || result.overridden {
                 return Ok(None);
             }
         }

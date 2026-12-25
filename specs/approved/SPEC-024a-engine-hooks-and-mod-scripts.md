@@ -193,6 +193,7 @@ procedure = "ap_cost"
 | --- | --- | --- | --- |
 | `id` | Top level | With any table below | `[a-z0-9_-]`, 1 to 32 bytes. Unique across enabled layers |
 | `api` | Top level | With any table below | Decimal integer. The word API the mod needs: 1 in this revision |
+| `money_item` | Top level | No | Decimal integer, 1 to 16777215: the item PID that is money in this world, in place of 41 (SPEC-011 §3.16). It needs no `id`, `api` or scripting. Two enabled layers may name the same PID; two different ones stop the launch |
 | `<key>` | `[settings]` | No | Section 7.4 |
 | `file` | `[[global_scripts]]`, `[[hooks]]` | Yes | A base name under `scripts/`: `[A-Za-z0-9_-]`, 1 to 32 bytes, then `.int` in any case |
 | `repeat` | `[[global_scripts]]` | No, default 0 | Decimal integer, at least 0. As `set_global_script_repeat`: runs `start` every n steps, and 0 never |
@@ -1258,3 +1259,5 @@ Each decision is marked as an owner instruction or a Team A default.
 - [x] Revision 11: written by the implementing side from the owner's brief "sleeping critters" of 2026-12-20 and the engine it builds. Vectors W41 to W53 are the engine's tests on synthetic programs, critters and maps. No source path and no 40-character hexadecimal string
 - [x] Revision 12: written by the implementing side from the owner's brief "five mod-scripting gaps (after Engine Wave 2B-6)" and the engine it builds. Vectors W54 to W66 are the engine's tests on synthetic programs, critters, maps and slots. No source path and no 40-character hexadecimal string
 - [ ] The research linter was not run: Team A has no access to it
+
+Update notes (2026-12-24, implementing side, on the owner's Wave 0 instruction). No map, script or engine code of the reference was read. Section 2.2 gains the `money_item` key (owner decision D-W0-6, SPEC-011).

@@ -922,6 +922,39 @@ fn spec013_skill_gate_jam_check_and_defaults() {
 }
 
 #[test]
+fn spec013_a_skill_on_oneself_runs() {
+    // The player's own script hears of it first, as any target's does.
+    let host = || {
+        let mut host = host();
+        host.assets.program = Some(crate::test_support::program(&[(b"start", Vec::new())]));
+        host
+    };
+    // At full health: the message, and the time still passes.
+    for index in [6, 7] {
+        let mut host = host();
+        let player = host.world.player;
+        let max = host.world.player_stat(7);
+        set_hp(&mut host.world, player, max);
+        let ticks = host.world.clock.ticks;
+        assert!(host.use_skill_on(player, player, index).unwrap());
+        assert_eq!(messages(&mut host), ["you look healthy"], "skill {index}");
+        assert!(host.world.clock.ticks > ticks, "skill {index}");
+    }
+    // Hurt: healed, or not, by the roll; never silence.
+    let mut host = host();
+    let player = host.world.player;
+    set_hp(&mut host.world, player, 5);
+    let ticks = host.world.clock.ticks;
+    assert!(host.use_skill_on(player, player, 6).unwrap());
+    let shown = messages(&mut host);
+    assert!(
+        shown[0].starts_with("heal ") || shown[0] == "no healing",
+        "{shown:?}"
+    );
+    assert_eq!(host.world.clock.ticks, ticks + 18_000);
+}
+
+#[test]
 fn spec013_lockpick_in_active_combat_is_refused_with_902_at_no_ap() {
     use crate::combat_state::{CombatProgress, NoAi};
     use vault_formats::pro::LockFlags;
@@ -1468,7 +1501,7 @@ fn scenery_door(host: &mut WorldHost<ItemAssets>, hex: i32) -> ObjectRef {
     };
     door
 }
-fn fallout2_rules(host: &mut WorldHost<ItemAssets>) {
+pub(crate) fn fallout2_rules(host: &mut WorldHost<ItemAssets>) {
     use crate::fallout2::{Fallout2Tables, Fallout2World};
     let mut read = vault_fixtures::fallout2::reader(vault_fixtures::fallout2::tables());
     let tables = Arc::new(Fallout2Tables::load(&mut read).unwrap());

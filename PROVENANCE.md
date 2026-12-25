@@ -362,6 +362,22 @@ picked the number in Wave 2A, where the brief left it to the owner. The owner ha
 confirmed it: it is contiguous with `0x8300..=0x8309` in SPEC-024a section 7.1. It is
 no longer provisional, and mod tools may emit it.
 
+Engine Wave 0 of the playthrough plan, of 2026-12-24, was built the same way, from
+requests the converter project made of the engine and the owner's approval of the plan.
+Each decision is `D-W0-n`. Its tests are synthetic.
+
+| Spec | What it records | Decisions |
+| --- | --- | --- |
+| SPEC-005 | The figure takes the code of a weapon a script puts in the hand, and loses it when a script takes the weapon out; `get_critter_stat` 35 to 37 | D-W0-1 |
+| SPEC-006 | A dismissed companion's script record goes back to its map | D-W0-2 |
+| SPEC-009 | `combat_p_proc` fixed parameter 2 is sent | D-W0-3 |
+| SPEC-011, SPEC-024a | Perk description numbers, Friendly Foe under Fallout 2, `money_item` | D-W0-4 to D-W0-6 |
+| SPEC-013 | Skills on oneself; the loot window waits for the pickup script | D-W0-7, D-W0-8 |
+| SPEC-021 | Teleport to a mod's map; the bot does not walk behind an open reader | D-W0-9, D-W0-10 |
+
+One request was declined. It asked for a `critter_injure` flag whose only evidence was
+a disassembly of the game's scripts, and that is not a source this project may use.
+
 ## Research hand-off: SPEC-024b
 
 `specs/approved/SPEC-024b-sfall-opcodes-arrays-and-hooks.md` and

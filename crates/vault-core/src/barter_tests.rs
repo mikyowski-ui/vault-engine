@@ -26,6 +26,31 @@ fn spec011_fixture_f_prices() {
     );
 }
 
+/// SPEC-011 §3.16 with a world's own money item: `P` trades at face value
+/// whatever the skills, inside containers too, and PID 41 is goods.
+#[test]
+fn spec011_a_worlds_own_money_item_trades_at_face_value() {
+    const P: u32 = 0x1400;
+    let (mut host, merchant, _) = market(50);
+    host.world.rules.currency_pid = Some(P);
+    host.assets.prototypes.insert(P, support::misc(P, 1, 1, 1));
+    let player = host.world.player;
+    let money = support::carry(&mut host, merchant, P, 100);
+    let goods = support::carry(&mut host, merchant, 0x700, 1);
+    let session = host.begin_barter(merchant).unwrap();
+    host.barter_move(merchant, session.table, money, 100)
+        .unwrap();
+    assert_eq!(host.barter_price(&session), 100);
+    host.barter_move(merchant, session.table, goods, 1).unwrap();
+    // F1's 380 for goods worth 200, plus the 100.
+    assert_eq!(host.barter_price(&session), 480);
+    let bag = support::carry(&mut host, player, support::CONTAINER, 1);
+    support::carry(&mut host, bag, P, 30);
+    support::carry(&mut host, player, P, 12);
+    support::carry(&mut host, player, MONEY, 9);
+    assert_eq!(host.world.caps(player), 42);
+}
+
 /// A merchant with Barter 40 (base 30 + 10), cached reaction `reaction`,
 /// worn armor, and a right-hand weapon; the player has Barter 50.
 fn market(reaction: i32) -> (WorldHost<ItemAssets>, ObjectRef, [ObjectRef; 2]) {

@@ -360,14 +360,8 @@ impl<A: WorldAssets> WorldHost<A> {
         critter: ObjectRef,
         weapon: Option<ObjectRef>,
     ) -> Result<(), WorldError> {
-        let code = match weapon {
-            Some(weapon) => {
-                self.wield_object(critter, weapon)?;
-                self.world
-                    .weapon_data(weapon)
-                    .and_then(|gun| u8::try_from(gun.animation).ok())
-                    .unwrap_or(0)
-            }
+        match weapon {
+            Some(weapon) => self.wield_object(critter, weapon)?,
             None => {
                 let inventory = self
                     .world
@@ -384,9 +378,29 @@ impl<A: WorldAssets> WorldHost<A> {
                         object.raw.flags.0 &= !BasicFlags::RIGHT_HAND.0;
                     }
                 }
-                0
+                self.show_held_weapon(critter, None);
             }
-        };
+        }
+        Ok(())
+    }
+    /// The flag of the hand `critter`'s art shows: the player's active hand,
+    /// the right hand of any other critter.
+    pub(crate) fn drawn_hand(&self, critter: ObjectRef) -> u32 {
+        if critter == self.world.player && self.world.active_hand == 0 {
+            BasicFlags::LEFT_HAND.0
+        } else {
+            BasicFlags::RIGHT_HAND.0
+        }
+    }
+    /// `critter`'s art takes the weapon code of the item now in its hand
+    /// (0 for nothing, or for an item that is no weapon), at once: an attack
+    /// is drawn with the code the art shows (SPEC-007 §2.1), so a weapon
+    /// held without it could not be fired.
+    pub(crate) fn show_held_weapon(&mut self, critter: ObjectRef, item: Option<ObjectRef>) {
+        let code = item
+            .and_then(|item| self.world.weapon_data(item))
+            .and_then(|weapon| u8::try_from(weapon.animation).ok())
+            .unwrap_or(0);
         let code = self.held_weapon_code(critter, code);
         if self.world.critter_art(critter)
             && let Some(object) = self.world.get_mut(critter)
@@ -401,7 +415,6 @@ impl<A: WorldAssets> WorldHost<A> {
             )
             .0;
         }
-        Ok(())
     }
     /// The weapon code `critter`'s art takes for a held weapon of `code`:
     /// the code itself when the critter-art database has the critter's

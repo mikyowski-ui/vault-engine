@@ -277,6 +277,20 @@ impl<A: WorldAssets> WorldHost<A> {
     }
     /// SPEC-013 §3.19-3.20: `poison` on another critter emits its
     /// diagnostic; `radiation_inc`/`radiation_dec` there do nothing.
+    /// SPEC-011 §2.1 selectors 35-37: current HP (0 once dead), poison and
+    /// radiation levels, which belong to the critter instance and not to
+    /// the stat arrays. `None` for any other selector, or for no critter.
+    fn instance_stat(&self, selector: u32, critter: ObjectRef) -> Option<i32> {
+        let sheet = self.world.get(critter)?.character.as_ref()?;
+        match selector {
+            // Flagged dead counts, whatever hit points are left.
+            35 if self.world.is_dead(critter) => Some(0),
+            35 => self.world.hit_points(critter),
+            36 => Some(sheet.poison),
+            37 => Some(sheet.radiation),
+            _ => None,
+        }
+    }
     fn poison_or_radiation(
         &mut self,
         object: ObjectRef,
@@ -922,6 +936,8 @@ impl<A: WorldAssets> WorldHost<A> {
             ),
             0x80ca => integer(if call.uint(1) == 0 {
                 -1
+            } else if let Some(value) = self.instance_stat(call.uint(0), call.uint(1)) {
+                value
             } else {
                 self.object(call.uint(1))?
                     .character
@@ -1920,7 +1936,7 @@ impl<A: WorldAssets> WorldHost<A> {
                 None
             }
             0x8125 => {
-                if call.uint(0) != 0 && self.world.party.remove(&call.uint(0)) {
+                if call.uint(0) != 0 && self.world.leave_party(call.uint(0)) {
                     self.fallout2_party_left(call.uint(0));
                 }
                 None
@@ -1951,15 +1967,16 @@ impl<A: WorldAssets> WorldHost<A> {
             0x812c => {
                 let owner = self.self_object(vm);
                 let inventory = self.object(owner)?.inventory.clone();
-                let flag = if owner == self.world.player && self.world.active_hand == 0 {
-                    0x01000000
-                } else {
-                    0x02000000
-                };
+                let flag = self.drawn_hand(owner);
+                let mut held = false;
                 for (item, _) in inventory {
                     if let Some(object) = self.world.get_mut(item) {
+                        held |= object.raw.flags.0 & flag != 0;
                         object.raw.flags.0 &= !flag;
                     }
+                }
+                if held {
+                    self.show_held_weapon(owner, None);
                 }
                 None
             }

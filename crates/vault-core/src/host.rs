@@ -400,7 +400,11 @@ impl<A: WorldAssets> WorldHost<A> {
     fn record_trace(&mut self, entry: WorldTrace) {
         push_bounded(&mut self.world.trace, entry);
     }
-    pub fn new(world: WorldState, assets: A) -> Self {
+    pub fn new(mut world: WorldState, assets: A) -> Self {
+        // A mod world's own money item (SPEC-011 §3.16).
+        if let Some(pid) = assets.mod_registry().and_then(|mods| mods.money_item) {
+            world.rules.currency_pid = Some(pid);
+        }
         Self {
             world,
             assets,

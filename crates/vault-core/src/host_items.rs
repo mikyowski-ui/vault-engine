@@ -81,7 +81,9 @@ impl<A: WorldAssets> WorldHost<A> {
         true
     }
     /// §3.21 chooser list: every eligible perk with its `perk.msg` name
-    /// (101 + index), in display-name order.
+    /// (101 + index), in display-name order. Fallout 2's own data marks
+    /// Friendly Foe as not implemented, so its games do not offer it (an
+    /// owner decision, SPEC-011 §3.22); Fallout 1's do.
     pub fn perk_choices(&self) -> Vec<(Perk, Vec<u8>)> {
         let context = self.world.context(self.world.player);
         let mut choices: Vec<_> = self
@@ -90,6 +92,7 @@ impl<A: WorldAssets> WorldHost<A> {
             .map(|sheet| sheet.perk_choices(context))
             .unwrap_or_default()
             .into_iter()
+            .filter(|perk| *perk != Perk::FriendlyFoe || self.world.fallout2.is_none())
             .map(|perk| {
                 let name = self
                     .game_text("perk.msg", 101 + perk.index() as i32)
@@ -329,6 +332,9 @@ impl<A: WorldAssets> WorldHost<A> {
                 Fid::selector_for_orientation(object.raw.orientation),
             );
             self.register_art_change(critter, fid);
+        }
+        if !armour {
+            self.show_held_weapon(critter, Some(item));
         }
         Ok(())
     }

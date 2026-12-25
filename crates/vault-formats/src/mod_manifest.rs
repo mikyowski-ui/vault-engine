@@ -22,6 +22,13 @@
 //! camera_recenter_margin = 96
 //! ```
 //!
+//! A world whose money is another item than Fallout's bottle caps names its
+//! PID at the top level (SPEC-011 §3.16):
+//!
+//! ```toml
+//! money_item = 5120         # an item PID; 41 without the key
+//! ```
+//!
 //! It may also register additions without replacing whole files
 //! ([`ModRegistry`]): scripts beyond `scripts.lst`, maps beyond the
 //! SPEC-008 §3.10 table, and record patches of the campaign tables:
@@ -156,6 +163,9 @@ pub const CAMERA_FOLLOWS: [&str; 3] = ["off", "step", "smooth"];
 pub const RECENTER_MARGINS: std::ops::RangeInclusive<u32> = 0..=1024;
 /// `default_zoom`'s range.
 pub const ZOOM_RANGE: std::ops::RangeInclusive<f32> = 0.5..=3.0;
+/// `money_item`'s range: the PIDs of the item category, whose category byte
+/// is 0 (SPEC-003 §2.1).
+pub const MONEY_ITEMS: std::ops::RangeInclusive<u32> = 1..=0x00ff_ffff;
 /// A registered script's `index` range (a script list row number).
 pub const SCRIPT_INDEXES: std::ops::RangeInclusive<u32> = 0..=0x00ff_ffff;
 /// A registered script's `local_vars` limit.
@@ -549,6 +559,9 @@ pub struct ModManifest {
     pub version: Option<String>,
     pub author: Option<String>,
     pub description: Option<String>,
+    /// The item PID that is money in this world, in place of 41
+    /// (SPEC-011 §3.16).
+    pub money_item: Option<u32>,
     /// The `[enhanced]` table, when present.
     pub enhanced: Option<EnhancedOverrides>,
     /// The `[scripting]` table's `sfall` key (SPEC-024b §3.1), when present.
@@ -1255,6 +1268,7 @@ impl ModManifest {
                     "version" => manifest.version = Some(string(value)?),
                     "author" => manifest.author = Some(string(value)?),
                     "description" => manifest.description = Some(string(value)?),
+                    "money_item" => manifest.money_item = Some(decimal(value, MONEY_ITEMS)?),
                     _ => return Err(error(format!("unknown key `{key}`"))),
                 },
             }
@@ -1499,6 +1513,9 @@ impl ModManifest {
         }
         if let Some(api) = self.api {
             text += &format!("api = {api}\n");
+        }
+        if let Some(pid) = self.money_item {
+            text += &format!("money_item = {pid}\n");
         }
         for (key, value) in [
             ("version", &self.version),
@@ -1833,6 +1850,8 @@ pub struct ModRegistry {
     /// SPEC-018 Revision 7 `[[quest_log]]` rows: every layer's, lowest
     /// layer first, each layer's in table order. Rows never conflict.
     pub quest_log: Vec<QuestLogRow>,
+    /// The layers' `money_item`; `None` keeps PID 41.
+    pub money_item: Option<u32>,
 }
 
 impl ModRegistry {
@@ -1848,8 +1867,19 @@ impl ModRegistry {
         let mut proto_owner: BTreeMap<(u8, u32), &str> = BTreeMap::new();
         let mut remap_owner: BTreeMap<String, &str> = BTreeMap::new();
         let mut reader_owner: BTreeMap<&str, &str> = BTreeMap::new();
+        let mut money_owner = "";
         for manifest in mods {
             let name = manifest.name.as_str();
+            // A world has one money item; naming the same one twice is fine.
+            if let Some(pid) = manifest.money_item {
+                if let Some(other) = registry.money_item.filter(|other| *other != pid) {
+                    return Err(format!(
+                        "the money item is {other} in \"{money_owner}\" and {pid} in \"{name}\""
+                    ));
+                }
+                registry.money_item = Some(pid);
+                money_owner = name;
+            }
             for script in &manifest.scripts {
                 if let Some(other) = script_owner.insert(script.index, name) {
                     return Err(format!(
@@ -1993,6 +2023,7 @@ impl ModRegistry {
             && self.readers.is_empty()
             && self.seamless_edges.is_empty()
             && self.quest_log.is_empty()
+            && self.money_item.is_none()
     }
     /// SPEC-018 Revision 7 §5.10: the `[[quest_log]]` rows of quest
     /// `quest`, in registry order.
@@ -3718,6 +3749,31 @@ mod registration_tests {
         let swapped = ModRegistry::build([&high, &low]).unwrap();
         assert_eq!(swapped.quest_log[0], high.quest_log[0]);
         assert_eq!(swapped.quest_log[1], low.quest_log[0]);
+    }
+
+    #[test]
+    fn a_manifest_names_the_worlds_money_item() {
+        let parse = |text: &str| ModManifest::parse(text);
+        let one = parse("name = \"a\"\nmoney_item = 5120\n").unwrap();
+        assert_eq!(one.money_item, Some(5120));
+        assert_eq!(parse(&one.to_toml().unwrap()).unwrap(), one);
+        let plain = parse("name = \"b\"\n").unwrap();
+        assert!(!plain.to_toml().unwrap().contains("money_item"));
+        for bad in ["0", "16777216", "4.5", "\"caps\"", "-1"] {
+            let error = parse(&format!("name = \"a\"\nmoney_item = {bad}\n")).unwrap_err();
+            assert_eq!(error.line, 2, "{bad}");
+        }
+        // One world, one money item; two layers may agree on it.
+        let registry = ModRegistry::build([&plain, &one, &one]).unwrap();
+        assert_eq!(registry.money_item, Some(5120));
+        assert!(!registry.is_empty());
+        assert_eq!(ModRegistry::build([&plain]).unwrap().money_item, None);
+        let other = parse("name = \"c\"\nmoney_item = 77\n").unwrap();
+        let error = ModRegistry::build([&one, &other]).unwrap_err();
+        assert!(
+            error.contains("\"a\"") && error.contains("\"c\""),
+            "{error}"
+        );
     }
 
     /// §5.10: a manifest without `[[quest_log]]` reads and writes back as

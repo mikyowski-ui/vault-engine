@@ -361,6 +361,7 @@ The value table is `[Must-match]`.
 - Ammunition entry value: `base cost × (Q - 1) + base cost × R / K`. `[Must-match]`
 - An owner's total value is the sum of entry values, plus any equipped item the inventory screen holds outside the list. `[Must-match]`
 - Money (PID 41) has base cost 1, so caps count at face value. `[Must-match]`
+- A mod layer may name another item PID as the world's money (`money_item`, SPEC-024a §2.2). Every rule of this specification about money then reads that PID, and PID 41 is ordinary goods. (2026-12-24, D-W0-6) `[Safe rule]`
 - Total caps of an owner = the quantities of money entries, plus money inside containers, recursively. `[Must-match]`
 
 ### 3.17 Barter Session Setup
@@ -523,6 +524,8 @@ The table is `[Must-match]`, including these data quirks:
 - Pickpocket requires **Sneak**, not Steal. `[Must-match]`
 - Several level-12 perks have no attribute requirement. `[Must-match]`
 - The table is engine data; `perk.msg` supplies only names (101 + index) and descriptions (201 + index). `[Must-match]`
+- A `perk.msg` that has a message 1101 numbers its descriptions 1101 + index instead, everywhere this specification says 201 + index. Fallout 2's file does, because its names run on past 200. (2026-12-24, D-W0-4) `[Safe rule]`
+- Under Fallout 2 the chooser does not list Friendly Foe (36): that game's own `perk.msg` calls it unimplemented. Fallout 1 still offers it, and its section 3.23 effect stays in both. (2026-12-24, D-W0-5) `[Safe rule]`
 
 Not-selectable effect perks (always ineligible; applied by drugs, armor, or weapons):
 
@@ -785,3 +788,5 @@ Update notes (2026-11-01, Team A): section 3.24 and Fixture L, on the owner's br
 | D-1 | The event stays bound to the explosive through a drop or a transfer, and fires at its scheduled tick | Owner instruction (brief of 2026-11-01) | The brief's requirement. It follows SPEC-013's owner and center-hex rules |
 | D-3 | Rule 5: an active explosive reports damage type 6 only while its explosion is resolved | Owner instruction (brief of 2026-11-01), with Team A's window | The brief names armed Dynamite and Plastic Explosives. SPEC-017 Decision 48 sets the window |
 | D-2 | An armed explosive is always one unit, and a move carries the object itself | Team A default | The clone of section 3.13 has a new identity, so a clone would orphan the event |
+
+Update notes (2026-12-24, implementing side, on the owner's Wave 0 instruction). No map, script or engine code of the reference was read. Owner decisions D-W0-4 to D-W0-6: perk description numbers, Friendly Foe under Fallout 2, and a world's own money item. The two facts about Fallout 2's `perk.msg` come from the text file in the owner's own installation.

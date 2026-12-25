@@ -341,3 +341,30 @@ fn spec011_chooser_lists_eligible_perks_by_display_name() {
     let indices: Vec<_> = choices.iter().map(|(perk, _)| perk.index()).collect();
     assert!(indices.windows(2).all(|pair| pair[0] > pair[1]));
 }
+
+#[test]
+fn spec011_perk_descriptions_follow_the_files_own_numbers() {
+    use crate::stats::perk_description_id;
+    let short = |id: i32| (101..=164).contains(&id) || (201..=264).contains(&id);
+    let long = |id: i32| (101..=219).contains(&id) || (1101..=1219).contains(&id);
+    assert_eq!(perk_description_id(0, short), 201);
+    assert_eq!(perk_description_id(55, short), 256);
+    assert_eq!(perk_description_id(0, long), 1101);
+    assert_eq!(perk_description_id(100, long), 1201);
+}
+
+#[test]
+fn spec011_fallout2_does_not_offer_friendly_foe() {
+    let mut host = support::host();
+    let sheet = host.world.player_sheet_mut().unwrap();
+    sheet.level = 6;
+    sheet.base[1] = 8;
+    let offered = |host: &WorldHost<ItemAssets>| {
+        host.perk_choices()
+            .iter()
+            .any(|(perk, _)| *perk == Perk::FriendlyFoe)
+    };
+    assert!(offered(&host), "a working perk in Fallout 1");
+    crate::skills_tests::fallout2_rules(&mut host);
+    assert!(!offered(&host));
+}

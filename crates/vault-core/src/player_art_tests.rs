@@ -269,3 +269,83 @@ fn spec005_scripted_removal_restores_the_jumpsuit() {
     assert_eq!(host.world.get(chest).unwrap().inventory.len(), 2);
     assert_eq!(host.world.player_sheet().unwrap().bonus[9], 0);
 }
+
+#[test]
+fn spec005_wield_obj_critter_shows_the_weapon_it_gives() {
+    // The figure takes the weapon's code at once, for the player in either
+    // hand and for any other critter: an attack is drawn with that code.
+    let mut host = player_host(false);
+    let player = host.world.player;
+    let npc = host
+        .world
+        .spawn(support::critter(0x0100_0201, &[], 0, &[]), 20300, 0)
+        .unwrap();
+    for (critter, hand) in [(player, 0), (player, 1), (npc, 0)] {
+        host.world.active_hand = hand;
+        host.world.get_mut(critter).unwrap().raw.art_id &= !0xf000;
+        let before = Fid(art(&host, critter));
+        let spear = support::carry(&mut host, critter, SPEAR, 1);
+        call(&mut host, 0x80da, &[spear as i32, critter as i32]);
+        let after = Fid(art(&host, critter));
+        assert_eq!(after.weapon(), 4);
+        assert_eq!(
+            (after.base(), after.animation(), after.selector()),
+            (before.base(), before.animation(), before.selector())
+        );
+        assert!(!host.animation_busy(critter));
+    }
+    // Armor put on afterwards keeps the code; an item that is no weapon
+    // takes the hand and shows none.
+    let armor = support::carry(&mut host, player, LEATHER, 1);
+    call(&mut host, 0x80da, &[armor as i32, player as i32]);
+    assert_eq!(art(&host, player), 0x0100_400C);
+    let coins = support::carry(&mut host, player, support::MONEY, 1);
+    call(&mut host, 0x80da, &[coins as i32, player as i32]);
+    assert_eq!(art(&host, player), 0x0100_000C);
+}
+
+#[test]
+fn spec011_get_critter_stat_reads_the_instance_values() {
+    let mut host = player_host(false);
+    let player = host.world.player;
+    let npc = host
+        .world
+        .spawn(support::critter(0x0100_0201, &[(7, 40)], 0, &[]), 20300, 0)
+        .unwrap();
+    crate::test_support::set_hp(&mut host.world, npc, 40);
+    let stat = |host: &mut WorldHost<ItemAssets>, index: i32, who: ObjectRef| {
+        call_result(host, 0x80ca, &[index, who as i32])
+    };
+    host.damage_critter(npc, None, 15, 0).unwrap();
+    assert_eq!(
+        stat(&mut host, 7, npc),
+        Some(vault_vm::ExternalValue::Value(Value::integer(40)))
+    );
+    assert_eq!(
+        stat(&mut host, 35, npc),
+        Some(vault_vm::ExternalValue::Value(Value::integer(25)))
+    );
+    let dead = Some(vault_vm::ExternalValue::Value(Value::integer(0)));
+    let results = |host: &mut WorldHost<ItemAssets>, bits: u32| {
+        host.world.critter_state_mut(npc).unwrap().results.0 = bits;
+    };
+    results(&mut host, crate::critical::effect::DEAD);
+    assert_eq!(stat(&mut host, 35, npc), dead, "dead with 25 left");
+    results(&mut host, 0);
+    host.damage_critter(npc, None, 60, 0).unwrap();
+    assert_eq!(stat(&mut host, 35, npc), dead, "dead of damage");
+    let sheet = host.world.player_sheet_mut().unwrap();
+    (sheet.poison, sheet.radiation) = (12, 34);
+    assert_eq!(
+        stat(&mut host, 36, player),
+        Some(vault_vm::ExternalValue::Value(Value::integer(12)))
+    );
+    assert_eq!(
+        stat(&mut host, 37, player),
+        Some(vault_vm::ExternalValue::Value(Value::integer(34)))
+    );
+    assert_eq!(
+        stat(&mut host, 38, player),
+        Some(vault_vm::ExternalValue::Value(Value::integer(0)))
+    );
+}

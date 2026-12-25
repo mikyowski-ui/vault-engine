@@ -1232,6 +1232,18 @@ file = "data/readers/cell_console.toml" # kind = "document" or "terminal"
 - **Export.** `--export-mod` carries reader rows, their definition files and
   the message files they name.
 
+**Money.** A world whose money is not bottle caps names its item at the top
+level of `vault-mod.toml`:
+
+```toml
+money_item = 5120   # an item PID; without the key, 41
+```
+
+That item then trades at face value whatever the skills, counts in the caps
+total (containers included), and is what scripts give and take. PID 41 becomes
+ordinary goods. Give the item's prototype a base cost of 1. Two layers naming
+different items stop the launch.
+
 **Quest logs.** `[[quest_log]]` rows add log lines to quests in the Pip-Boy
 (SPEC-018 section 5.10). They need no scripting:
 

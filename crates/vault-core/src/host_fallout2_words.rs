@@ -579,11 +579,8 @@ impl<A: WorldAssets> WorldHost<A> {
     /// §5.1 rule 43: unwield as `inven_unwield` does for its owner: the
     /// critter's right hand, or the player's active hand.
     fn unwield_hand(&mut self, critter: ObjectRef) {
-        let flag = if critter == self.world.player && self.world.active_hand == 0 {
-            BasicFlags::LEFT_HAND.0
-        } else {
-            BasicFlags::RIGHT_HAND.0
-        };
+        let flag = self.drawn_hand(critter);
+        let mut emptied = false;
         let inventory = self
             .world
             .get(critter)
@@ -605,6 +602,10 @@ impl<A: WorldAssets> WorldHost<A> {
             if let Some(object) = self.world.get_mut(item) {
                 object.raw.flags.0 &= !flag;
             }
+            emptied |= held;
+        }
+        if emptied {
+            self.show_held_weapon(critter, None);
         }
     }
     /// §5.2 `metarule3`: only the sub-function's tag is checked; each
