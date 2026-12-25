@@ -620,6 +620,8 @@ It does the following, in order:
 
 **`wield_obj_critter` with anything else** (2026-12-24, owner decision D-W0-1). Once the item is in the hand, the critter's art takes the weapon animation code of that item, or 0 when it is no weapon, at once and with no animation. Base, animation and selector stay. This holds for the player and for every other critter. When the critter's art list has no standing art with that code, the code is 0. An attack is drawn with the code the art shows (SPEC-007 §2.1), so a weapon held without it could not be fired. `[Safe rule]`
 
+**Unwielding by script** (2026-12-24, implementing-side default, following D-W0-1). When `inven_unwield`, metarule 43 (SPEC-017 §5.1) or `unwield_slot` (SPEC-024b §4.12) takes an item out of the hand the art shows, the weapon code becomes 0 in the same way. That hand is the player's active hand, or any other critter's right hand. When nothing was in it, the art stays. `[Safe rule]`
+
 **Taking armor off by script.** `[Must-match]`
 
 - `rm_obj_from_inven` on a worn item, when the owner is the player: once the item is removed and placed on the map (row `0x80D9`), the interface bar's item slots are refreshed and the armor's effects are removed (SPEC-011 §3.10). The player object's art then becomes the default player art, keeping its current animation, weapon code and selector. The change is applied at once, with no animation, and the screen is refreshed. For any other owner, the art is unchanged.

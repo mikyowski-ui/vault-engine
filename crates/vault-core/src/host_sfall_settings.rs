@@ -422,6 +422,8 @@ impl<A: WorldAssets> WorldHost<A> {
         }
         if slot == 0 {
             self.unworn_art(critter);
+        } else if flag.0 == self.drawn_hand(critter) {
+            self.show_held_weapon(critter, None);
         }
     }
     /// `get_text_width`: the sum of the advances in the current font.

@@ -583,6 +583,32 @@ fn spec017_metarule_42_and_43_drop_and_unwield() {
 }
 
 #[test]
+fn spec005_unwielding_by_script_clears_the_drawn_weapon() {
+    let mut h = harness(true);
+    let me = h.me;
+    let item = h
+        .host
+        .world
+        .spawn(items::misc(0x0000_0096, 1, 1, 1), 1, 0)
+        .unwrap();
+    h.host.world.add_item(me, item, 1, true).unwrap();
+    let before = h.host.world.get(me).unwrap().raw.art_id & !0xf000;
+    for words in [metarule(43, me as i32), fixture::instruction(0x812c)] {
+        // An empty hand leaves the art; a full one clears its code.
+        for (held, code) in [(false, 0x4000), (true, 0)] {
+            h.host.world.get_mut(me).unwrap().raw.art_id = before | 0x4000;
+            if held {
+                h.host.world.get_mut(item).unwrap().raw.flags.0 |= BasicFlags::RIGHT_HAND.0;
+            }
+            h.run(&words).unwrap();
+            assert_eq!(h.host.world.get(me).unwrap().raw.art_id, before | code);
+            let flags = h.host.world.get(item).unwrap().raw.flags;
+            assert!(!flags.contains(BasicFlags::RIGHT_HAND));
+        }
+    }
+}
+
+#[test]
 fn spec017_metarule3_sub_functions_101_to_111() {
     let mut h = harness(true);
     // 101: a radius-1 square around the subtile of (75, 75), raised to 1

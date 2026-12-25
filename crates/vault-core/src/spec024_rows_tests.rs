@@ -782,7 +782,14 @@ impl RowSession {
             0
         };
         let args = [I(critter), I(number(args[1]))];
+        self.host.world.active_hand = 1;
+        let object = self.host.world.get_mut(player).unwrap();
+        object.raw.art_id = (object.raw.art_id & !0xf000) | 0x4000;
         assert_eq!(self.function("unwield_slot", &args), [0]);
+        // SPEC-005 §3.8: only the emptied hand that shows clears the code.
+        let shown = self.host.world.get(player).unwrap().raw.art_id & 0xf000;
+        let expected = if cells[1] == "1" { 0 } else { 0x4000 };
+        assert_eq!(shown, expected, "{cells:?}");
         if let Some(item) = held {
             let object = self.host.world.get(item).unwrap();
             assert_eq!(object.owner, Some(player), "{cells:?}");

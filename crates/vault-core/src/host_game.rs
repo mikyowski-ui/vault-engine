@@ -1967,15 +1967,16 @@ impl<A: WorldAssets> WorldHost<A> {
             0x812c => {
                 let owner = self.self_object(vm);
                 let inventory = self.object(owner)?.inventory.clone();
-                let flag = if owner == self.world.player && self.world.active_hand == 0 {
-                    0x01000000
-                } else {
-                    0x02000000
-                };
+                let flag = self.drawn_hand(owner);
+                let mut held = false;
                 for (item, _) in inventory {
                     if let Some(object) = self.world.get_mut(item) {
+                        held |= object.raw.flags.0 & flag != 0;
                         object.raw.flags.0 &= !flag;
                     }
+                }
+                if held {
+                    self.show_held_weapon(owner, None);
                 }
                 None
             }
