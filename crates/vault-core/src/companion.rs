@@ -383,6 +383,15 @@ impl<A: WorldAssets> WorldHost<A> {
         }
         Ok(())
     }
+    /// The flag of the hand `critter`'s art shows: the player's active hand,
+    /// the right hand of any other critter.
+    pub(crate) fn drawn_hand(&self, critter: ObjectRef) -> u32 {
+        if critter == self.world.player && self.world.active_hand == 0 {
+            BasicFlags::LEFT_HAND.0
+        } else {
+            BasicFlags::RIGHT_HAND.0
+        }
+    }
     /// `critter`'s art takes the weapon code of the item now in its hand
     /// (0 for nothing, or for an item that is no weapon), at once: an attack
     /// is drawn with the code the art shows (SPEC-007 §2.1), so a weapon

@@ -368,7 +368,7 @@ Each decision is `D-W0-n`. Its tests are synthetic.
 
 | Spec | What it records | Decisions |
 | --- | --- | --- |
-| SPEC-005 | The figure takes the code of a weapon a script puts in the hand; `get_critter_stat` 35 to 37 | D-W0-1 |
+| SPEC-005 | The figure takes the code of a weapon a script puts in the hand, and loses it when a script takes the weapon out; `get_critter_stat` 35 to 37 | D-W0-1 |
 | SPEC-006 | A dismissed companion's script record goes back to its map | D-W0-2 |
 | SPEC-009 | `combat_p_proc` fixed parameter 2 is sent | D-W0-3 |
 | SPEC-011, SPEC-024a | Perk description numbers, Friendly Foe under Fallout 2, `money_item` | D-W0-4 to D-W0-6 |
