@@ -394,7 +394,7 @@ impl<A: WorldAssets> WorldHost<A> {
         self.hook_host.as_ref()?;
         let rets = self.run_hook(HOOK_DESCRIPTIONOBJ, vec![object(target)])?;
         match rets.first()? {
-            Some(SfallValue::Text(text)) => Some(text.as_slice().to_vec()),
+            Some(SfallValue::Text(text)) => Some(text.to_vec()),
             _ => None,
         }
     }
